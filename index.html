@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1514" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gastos">
+  <meta name="format-detection" content="telephone=no">
+  <title>Control de Gastos</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="icon" href="./icon-180.png" type="image/png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="./icon-180.png" alt="" width="36" height="36">
+      <div>
+        <h1>Control de Gastos</h1>
+        <p id="resumen" class="muted">En este iPhone</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="exportar" class="btn primary hidden" type="button">Exportar</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="vacio" class="empty">
+      <img src="./icon-180.png" alt="" width="96" height="96">
+      <h2>Tus gastos, en el iPhone</h2>
+      <p>Importa el Excel de Registro. El archivo y los movimientos se quedan en este dispositivo: no hay cuenta ni servidor.</p>
+      <label class="btn primary file-btn">Importar Excel
+        <input id="archivo" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      </label>
+    </section>
+
+    <section id="app" class="hidden stack">
+      <p id="estado" class="muted" aria-live="polite"></p>
+      <p id="error" class="alert hidden" role="alert"></p>
+
+      <section id="panel-anadir" class="stack">
+        <form id="form" class="card stack">
+          <label>Fecha
+            <input id="fecha" name="fecha" type="date" required>
+          </label>
+          <label>Concepto
+            <input id="concepto" name="concepto" type="text" list="conceptos" autocomplete="off" required>
+            <datalist id="conceptos"></datalist>
+          </label>
+          <div>
+            <span class="field-label">Moneda</span>
+            <div class="seg" role="group" aria-label="Moneda">
+              <button id="moneda-dkk" type="button" aria-pressed="true">DKK</button>
+              <button id="moneda-eur" type="button" aria-pressed="false">€</button>
+            </div>
+          </div>
+          <label>Importe
+            <input id="importe" name="importe" type="text" inputmode="decimal" placeholder="0,00" required>
+          </label>
+          <p id="preview" class="muted"></p>
+          <label>Categoría
+            <select id="categoria" name="categoria"></select>
+          </label>
+          <div class="row-actions">
+            <button id="cancelar" class="btn hidden" type="button">Cancelar</button>
+            <button id="guardar" class="btn primary" type="submit">Guardar</button>
+          </div>
+        </form>
+        <section class="card">
+          <h2>Movimientos nuevos</h2>
+          <p id="pendientes" class="badge"></p>
+          <div id="recientes"></div>
+        </section>
+        <label class="btn file-btn">Volver a importar
+          <input id="reimportar" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        </label>
+      </section>
+
+      <section id="panel-semanas" class="stack hidden">
+        <div class="year-bar">
+          <label class="stack" style="flex:1">Año
+            <select id="anio-semanas"></select>
+          </label>
+        </div>
+        <div id="resumen-semanas" class="summary"></div>
+        <div id="lista-semanas" class="stack"></div>
+      </section>
+
+      <section id="panel-meses" class="stack hidden">
+        <div class="year-bar">
+          <label class="stack" style="flex:1">Año
+            <select id="anio-meses"></select>
+          </label>
+        </div>
+        <div id="resumen-meses" class="summary"></div>
+        <div class="card table-wrap">
+          <table id="tabla-meses"></table>
+        </div>
+      </section>
+
+      <section id="panel-graficos" class="stack hidden">
+        <article class="card stack">
+          <h2>Gasto e ingresos</h2>
+          <p class="muted">Últimos 24 meses. Barras de gasto e ingresos y línea de neto.</p>
+          <div class="legend">
+            <span><i class="swatch" style="background:var(--bar-expense)"></i>Gasto</span>
+            <span><i class="swatch" style="background:var(--bar-income)"></i>Ingresos</span>
+            <span><i class="swatch" style="background:var(--net)"></i>Neto</span>
+          </div>
+          <div id="chart-mensual"></div>
+        </article>
+        <article class="card stack">
+          <h2>Por categoría</h2>
+          <label>Año
+            <select id="anio-categoria"></select>
+          </label>
+          <div id="chart-categoria"></div>
+        </article>
+        <article class="card stack">
+          <h2>Ahorro acumulado</h2>
+          <div id="chart-acumulado"></div>
+        </article>
+        <article class="card stack">
+          <h2>Gasto semanal</h2>
+          <p class="muted">Últimas 26 semanas, con la media.</p>
+          <div id="chart-semanal"></div>
+        </article>
+      </section>
+    </section>
+  </main>
+
+  <nav id="tabs" class="tabbar hidden" aria-label="Secciones">
+    <button id="tab-anadir" type="button" aria-selected="true">Añadir</button>
+    <button id="tab-semanas" type="button" aria-selected="false">Semanas</button>
+    <button id="tab-meses" type="button" aria-selected="false">Meses</button>
+    <button id="tab-graficos" type="button" aria-selected="false">Gráficos</button>
+  </nav>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
