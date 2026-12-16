@@ -47,3 +47,26 @@ test('libro sintético: exportar sin entradas deja la hoja igual', () => {
   const sheet = strFromU8(unzipXlsx(original)['xl/worksheets/sheet1.xml']);
   assert.equal(strFromU8(unzipXlsx(exportWorkbook(original, []))['xl/worksheets/sheet1.xml']), sheet);
 });
+
+test('libro sintético: corregir y borrar filas del Excel', () => {
+  // Fila 3: Alquiler (DKK, miembro de fórmula compartida) se corrige; fila 5: Amazon (EUR) se borra.
+  const fixed = { date: '2025-01-11', concept: 'Alquiler enero', amountInput: 7000, currency: 'DKK', category: 'alquiler', createdAt: 1 };
+  const exported = exportWorkbook(makeWorkbook(), [fixed], [3, 5]);
+  const { transactions } = parseWorkbook(exported);
+  const concepts = transactions.map((tx) => tx.concept);
+  assert.deepEqual(concepts, ['Netto', 'Alquiler enero', 'Payslip', 'Fakta']);
+  const netto = transactions[0];
+  assert.equal(netto.amountEur, 10, 'la fila 2 conserva su fórmula G2/7.433');
+  const rent = transactions[1];
+  assert.equal(rent.excelRow, 3, 'la fila vaciada se reutiliza');
+  assert.equal(rent.category, 'alquiler');
+  assert.equal(rent.currency, 'DKK');
+  assert.equal(rent.amountEur, round2(7000 / 7.433));
+  const sheet = strFromU8(unzipXlsx(exported)['xl/worksheets/sheet1.xml']);
+  assert.match(sheet, /<row r="5">(?:(?!<\/row>)[\s\S])*<\/row>/);
+  assert.doesNotMatch(sheet.match(/<row r="5">[\s\S]*?<\/row>/)[0], /<c r="E5"|<c r="O5"[^>]*><v>1</);
+});
+
+function round2(n) {
+  return Math.round(n * 10000) / 10000;
+}

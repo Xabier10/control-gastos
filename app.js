@@ -10,7 +10,7 @@ import {
   frequentConcepts, lastAmountFor, dueRecurring, monthSummary, yearToDate, filterTransactions, pendingInfo,
 } from './stats.js';
 import {
-  newUid, reconcileReimport, mergeData, makeDataFile, readDataFile, SYNC_FILENAME,
+  newUid, reconcileReimport, mergeData, makeDataFile, readDataFile, visibleTransactions, exportPlan, SYNC_FILENAME,
 } from './sync.js';
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -36,6 +36,9 @@ const signedPercent = new Intl.NumberFormat('es-ES', { style: 'percent', maximum
 const $ = (id) => document.getElementById(id);
 
 let db;
+// allTxs: todo lo guardado (incluidas las correcciones y borrados de filas del Excel).
+// txs: lo que se ve y se suma.
+let allTxs = [];
 let txs = [];
 let index = buildIndex([]);
 let xlsx = null;
@@ -45,7 +48,8 @@ let deleted = {};
 let currency = 'DKK';
 let manual = false;
 let autoAmount = false;
-let editingId = null;
+let editing = null;
+let editCurrency = 'DKK';
 let suppress = false;
 let tab = 'anadir';
 let movLimit = MOV_PAGE;
@@ -184,7 +188,7 @@ async function shareOrDownload(items) {
 }
 
 function dataFileBlob() {
-  return new Blob([makeDataFile({ txs, xlsx, info, settings, deleted })], { type: 'application/json' });
+  return new Blob([makeDataFile({ txs: allTxs, xlsx, info, settings, deleted })], { type: 'application/json' });
 }
 
 async function updateSettings(change) {
@@ -215,7 +219,6 @@ function applySuggestion() {
 }
 
 function applyLastAmount() {
-  if (editingId != null) return;
   if ($('importe').value && !autoAmount) return;
   const last = lastAmountFor(txs, $('concepto').value);
   if (last) {
@@ -254,14 +257,11 @@ function setCurrency(next) {
 }
 
 function resetForm() {
-  editingId = null;
   manual = false;
   autoAmount = false;
   $('form').reset();
   $('fecha').value = todayISO();
   setCurrency('DKK');
-  $('guardar').textContent = 'Guardar';
-  $('cancelar').classList.add('hidden');
   applySuggestion();
 }
 
@@ -272,7 +272,6 @@ function renderChips() {
     const chip = el('button', 'chip', concept);
     chip.type = 'button';
     chip.addEventListener('click', () => {
-      if (editingId != null) resetForm();
       $('concepto').value = concept;
       autoAmount = false;
       $('importe').value = '';
@@ -389,19 +388,29 @@ function renderMonthCard() {
   }
 }
 
+function editsExcelRow(tx) {
+  return tx.origin === 'app' && Boolean(tx.replaces) && tx.replaces.baseAt === (info?.at ?? null);
+}
+
+function entryState(tx) {
+  if (tx.origin === 'import') return ' · Excel';
+  const pending = tx.exported ? '' : ' · pendiente';
+  if (tx.voided) return ` · borrado del Excel${pending}`;
+  if (editsExcelRow(tx)) return ` · corregido${pending}`;
+  return pending;
+}
+
 function entryRow(tx) {
-  const row = el('article', 'entry');
+  const row = el('article', `entry${tx.voided ? ' voided' : ''}`);
   const text = el('div');
   const cat = categoryById(tx.category);
   const original = tx.currency === 'DKK' && tx.amountInput != null ? `${num.format(tx.amountInput)} kr · ` : '';
-  const state = tx.origin === 'app' ? (tx.exported ? '' : ' · pendiente') : ' · Excel';
-  text.append(el('strong', null, tx.concept), el('div', 'muted', `${tx.date} · ${cat?.name || tx.category} · ${original}${money(tx.amountEur)}${state}`));
+  text.append(el('strong', null, tx.concept), el('div', 'muted', `${tx.date} · ${cat?.name || tx.category} · ${original}${money(tx.amountEur)}${entryState(tx)}`));
   row.appendChild(text);
-  if (tx.origin === 'app') {
-    const btns = el('div', 'btns');
-    btns.append(button('Editar', '', () => startEdit(tx)), button('Borrar', 'danger', () => removeTx(tx)));
-    row.appendChild(btns);
-  }
+  const btns = el('div', 'btns');
+  if (tx.voided) btns.appendChild(button('Recuperar', '', () => restoreExcelRow(tx)));
+  else btns.append(button('Editar', '', () => openEditor(tx)), button('Borrar', 'danger', () => removeTx(tx)));
+  row.appendChild(btns);
   return row;
 }
 
@@ -410,8 +419,8 @@ function pendientes(n) {
 }
 
 function renderRecent() {
-  const apps = txs.filter((tx) => tx.origin === 'app').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40);
-  const pending = pendingInfo(txs);
+  const apps = allTxs.filter((tx) => tx.origin === 'app').sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)).slice(0, 40);
+  const pending = pendingInfo(allTxs);
   const badge = $('pendientes');
   badge.classList.toggle('alert-soft', pending.count > 0 && pending.oldestDays >= PENDING_WARN_DAYS);
   if (pending.count) {
@@ -426,35 +435,122 @@ function renderRecent() {
   for (const tx of apps) box.appendChild(entryRow(tx));
 }
 
-function startEdit(tx) {
-  editingId = tx.id;
-  manual = true;
-  autoAmount = false;
-  $('fecha').value = tx.date;
-  $('concepto').value = tx.concept;
-  setCurrency(tx.currency === 'EUR' ? 'EUR' : 'DKK');
-  $('importe').value = String(tx.amountInput).replace('.', ',');
-  suppress = true;
-  $('categoria').value = tx.category;
-  suppress = false;
-  $('guardar').textContent = 'Guardar cambios';
-  $('cancelar').classList.remove('hidden');
-  updatePreview();
-  showTab('anadir');
-  $('concepto').focus();
+// ---------- editar y borrar (cualquier movimiento) ----------
+
+function inputAmount(value) {
+  return value == null ? '' : String(value).replace('.', ',');
+}
+
+function setEditCurrency(next) {
+  editCurrency = next;
+  $('ed-dkk').setAttribute('aria-pressed', String(next === 'DKK'));
+  $('ed-eur').setAttribute('aria-pressed', String(next === 'EUR'));
+  updateEditPreview();
+}
+
+function updateEditPreview() {
+  const amount = parseAmount($('ed-importe').value);
+  $('ed-preview').textContent = Number.isFinite(amount) && editCurrency === 'DKK' ? `${num.format(amount)} kr ≈ ${money(amount / DKK_PER_EUR)}` : '';
+}
+
+function openEditor(tx) {
+  editing = tx;
+  $('ed-fecha').value = tx.date;
+  $('ed-concepto').value = tx.concept;
+  setEditCurrency(tx.currency === 'EUR' ? 'EUR' : 'DKK');
+  $('ed-importe').value = inputAmount(tx.amountInput ?? tx.amountEur);
+  $('ed-categoria').value = tx.category;
+  $('ed-origen').textContent = tx.origin === 'import'
+    ? `Viene del Excel (fila ${tx.excelRow}). Al exportar, esa fila se sustituye por la versión corregida.`
+    : editsExcelRow(tx) ? `Corregido desde el Excel (fila ${tx.replaces.row}).` : 'Creado en la app.';
+  $('ed-restaurar').classList.toggle('hidden', !editsExcelRow(tx));
+  updateEditPreview();
+  $('editor').showModal();
+  updateEditPreview();
+}
+
+function closeEditor() {
+  editing = null;
+  if ($('editor').open) $('editor').close();
+}
+
+async function saveEditor(event) {
+  event.preventDefault();
+  const tx = editing;
+  if (!tx) return;
+  const date = $('ed-fecha').value;
+  const concept = $('ed-concepto').value.trim().replace(/\s+/g, ' ');
+  const amountInput = parseAmount($('ed-importe').value);
+  if (!date || !concept || !Number.isFinite(amountInput) || amountInput === 0) {
+    $('ed-error').textContent = 'Revisa la fecha, el concepto y un importe distinto de cero.';
+    $('ed-error').classList.remove('hidden');
+    return;
+  }
+  const values = {
+    date,
+    concept,
+    amountInput,
+    currency: editCurrency,
+    amountEur: round4(editCurrency === 'DKK' ? amountInput / DKK_PER_EUR : amountInput),
+    category: $('ed-categoria').value,
+  };
+  const unchanged = values.date === tx.date && values.concept === tx.concept && values.currency === tx.currency
+    && values.amountInput === tx.amountInput && values.category === tx.category;
+  if (unchanged) {
+    closeEditor();
+    return;
+  }
+  const now = Date.now();
+  const row = tx.origin === 'import'
+    ? { ...values, origin: 'app', uid: newUid(), replaces: { row: tx.excelRow, baseAt: info.at }, exported: false, createdAt: now, updatedAt: now }
+    : { ...tx, ...values, exported: false, updatedAt: now };
+  await saveTransaction(db, row);
+  closeEditor();
+  await refresh();
+  toast(tx.origin === 'import' ? 'Corregido. El Excel se actualizará al exportar.' : 'Cambios guardados.', [], 3000);
+}
+
+/** Recupera la fila original del Excel: quita la corrección o el borrado hecho en la app. */
+async function restoreExcelRow(tx) {
+  await deleteTransaction(db, tx.id);
+  await setDeleted(db, tx.uid, Date.now());
+  closeEditor();
+  await refresh();
+  toast(`Recuperado del Excel: ${tx.concept}`, [], 3000);
 }
 
 async function removeTx(tx) {
-  await deleteTransaction(db, tx.id);
-  if (tx.uid) await setDeleted(db, tx.uid, Date.now());
-  if (editingId === tx.id) resetForm();
+  const now = Date.now();
+  let undo;
+  if (tx.origin === 'import') {
+    // Borrar una fila del Excel: se apunta el borrado y la fila se vacía al exportar.
+    const row = {
+      date: tx.date, concept: tx.concept, amountInput: tx.amountInput, currency: tx.currency, amountEur: tx.amountEur, category: tx.category,
+      origin: 'app', uid: newUid(), replaces: { row: tx.excelRow, baseAt: info.at }, voided: true, exported: false, createdAt: now, updatedAt: now,
+    };
+    const id = await saveTransaction(db, row);
+    undo = async () => {
+      await deleteTransaction(db, id);
+      await setDeleted(db, row.uid, Date.now());
+    };
+  } else if (editsExcelRow(tx)) {
+    await saveTransaction(db, { ...tx, voided: true, exported: false, updatedAt: now });
+    undo = () => saveTransaction(db, { ...tx, updatedAt: Date.now() });
+  } else {
+    await deleteTransaction(db, tx.id);
+    if (tx.uid) await setDeleted(db, tx.uid, now);
+    undo = async () => {
+      await saveTransaction(db, { ...tx, updatedAt: Date.now() });
+      if (tx.uid) await setDeleted(db, tx.uid, null);
+    };
+  }
+  closeEditor();
   await refresh();
   toast(`Borrado: ${tx.concept}`, [{
     label: 'Deshacer',
     primary: true,
     onClick: async () => {
-      await saveTransaction(db, { ...tx, updatedAt: Date.now() });
-      if (tx.uid) await setDeleted(db, tx.uid, null);
+      await undo();
       await refresh();
     },
   }], 7000);
@@ -882,12 +978,13 @@ function hideToastIfStale() {
 
 async function refresh() {
   const state = await loadState(db);
-  txs = state.txs || [];
+  allTxs = state.txs || [];
   xlsx = state.xlsx || null;
   info = state.info || null;
   settings = state.settings || {};
   deleted = state.deleted || {};
-  await assignUids(db, txs, newUid);
+  await assignUids(db, allTxs, newUid);
+  txs = visibleTransactions(allTxs, info);
   index = buildIndex(txs);
   renderShell();
 }
@@ -903,7 +1000,7 @@ async function importFile(file, replacing) {
     const parsed = parseWorkbook(buffer);
     if (!parsed.transactions.length) throw new Error('No hay movimientos en la hoja Registro.');
     const now = Date.now();
-    const { keep, deleted: gone } = replacing ? reconcileReimport(txs, parsed.transactions, now) : { keep: [], deleted: {} };
+    const { keep, deleted: gone } = replacing ? reconcileReimport(allTxs, parsed.transactions, now) : { keep: [], deleted: {} };
     await replaceAll(db, [...parsed.transactions, ...keep], buffer, { name: file.name, at: now, count: parsed.transactions.length }, null, null, gone);
     setStatus('');
     await refresh();
@@ -941,17 +1038,10 @@ async function onSubmit(event) {
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
-  const editing = editingId != null;
-  if (editing) {
-    const previous = txs.find((tx) => tx.id === editingId);
-    row.id = editingId;
-    row.uid = previous?.uid || row.uid;
-    row.createdAt = previous?.createdAt || row.createdAt;
-  }
   await saveTransaction(db, row);
   resetForm();
   await refresh();
-  toast(editing ? 'Cambios guardados.' : `Guardado: ${concept} · ${money(row.amountEur)}`, [], 2500);
+  toast(`Guardado: ${concept} · ${money(row.amountEur)}`, [], 2500);
 }
 
 async function exportFile() {
@@ -960,8 +1050,9 @@ async function exportFile() {
   setStatus('Preparando Excel…');
   await new Promise((resolve) => setTimeout(resolve, 30));
   try {
-    const apps = txs.filter((tx) => tx.origin === 'app');
-    const bytes = exportWorkbook(xlsx, apps);
+    const plan = exportPlan(allTxs, info);
+    const bytes = exportWorkbook(xlsx, plan.entries, plan.clearRows);
+    const apps = allTxs.filter((tx) => tx.origin === 'app');
     const result = await shareOrDownload([
       { blob: new Blob([bytes], { type: XLSX_TYPE }), name: `Gastos_${todayISO()}.xlsx` },
       { blob: dataFileBlob(), name: SYNC_FILENAME },
@@ -1018,10 +1109,10 @@ async function syncFromFile(file) {
   setStatus('Sincronizando…');
   try {
     const remote = readDataFile(await file.text());
-    const merged = mergeData({ txs, xlsx, info, settings, deleted }, remote);
+    const merged = mergeData({ txs: allTxs, xlsx, info, settings, deleted }, remote);
     await replaceAll(db, merged.txs, merged.xlsx, merged.info, { ...merged.settings, syncedAt: Date.now() }, merged.deleted);
     setStatus('');
-    if (editingId != null) resetForm();
+    closeEditor();
     await refresh();
     if (tab === 'ajustes') renderSettings();
     requestPersistence();
@@ -1099,7 +1190,18 @@ function bind() {
   $('moneda-dkk').addEventListener('click', () => setCurrency('DKK'));
   $('moneda-eur').addEventListener('click', () => setCurrency('EUR'));
   $('form').addEventListener('submit', onSubmit);
-  $('cancelar').addEventListener('click', resetForm);
+  fillCategorySelect($('ed-categoria'));
+  $('ed-dkk').addEventListener('click', () => setEditCurrency('DKK'));
+  $('ed-eur').addEventListener('click', () => setEditCurrency('EUR'));
+  $('ed-importe').addEventListener('input', updateEditPreview);
+  $('ed-form').addEventListener('submit', saveEditor);
+  $('ed-cancelar').addEventListener('click', closeEditor);
+  $('ed-borrar').addEventListener('click', () => editing && removeTx(editing));
+  $('ed-restaurar').addEventListener('click', () => editing && restoreExcelRow(editing));
+  $('editor').addEventListener('close', () => {
+    editing = null;
+    $('ed-error').classList.add('hidden');
+  });
   $('archivo').addEventListener('change', (event) => importFile(event.target.files[0], false).finally(() => { event.target.value = ''; }));
   $('reimportar').addEventListener('change', (event) => importFile(event.target.files[0], true).finally(() => { event.target.value = ''; }));
   for (const id of ['sync-file', 'sync-inicial', 'sync-ajustes']) {

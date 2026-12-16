@@ -707,13 +707,29 @@ function serialize(editor, clones) {
   return xml;
 }
 
-function fillSheet(xml, entries) {
-  if (!entries.length) return { xml, lastRow: null };
+/** Vacía una fila de datos (fecha, concepto, importes y banderas manuales); las fórmulas se quedan. */
+function clearRow(editor, row) {
+  if (row < 2 || !editor.text(row)) return;
+  for (const col of ['B', 'E', 'G']) editor.removeCell(row, col);
+  const h = extractCell(editor.text(row), 'H', row);
+  if (h) {
+    if (formulaOf(h)?.attrs.includes('t="shared"')) editor.detachShared('H', row);
+    editor.removeCell(row, 'H');
+  }
+  for (const col of FLAG_ORDER) {
+    const cell = extractCell(editor.text(row), col, row);
+    if (cell && !formulaOf(cell) && Number(valueOf(cell))) editor.setNumber(row, col, 0, '8');
+  }
+}
+
+function fillSheet(xml, entries, clearRows = []) {
+  if (!entries.length && !clearRows.length) return { xml, lastRow: null };
   const editor = new SheetEditor(xml);
+  for (const row of [...new Set(clearRows)].sort((a, b) => a - b)) clearRow(editor, row);
   const free = [];
   for (const info of editor.rowList) {
     if (info.row < 2) continue;
-    if (!hasConcept(info.text, info.row)) free.push(info.row);
+    if (!hasConcept(editor.text(info.row), info.row)) free.push(info.row);
   }
   const sorted = [...entries].sort((a, b) => {
     const byDate = String(a.date).localeCompare(String(b.date));
@@ -783,9 +799,13 @@ export function parseWorkbook(buffer) {
   return { transactions, stats };
 }
 
-export function exportWorkbook(buffer, entries) {
+/**
+ * Escribe las entradas de la app sobre una copia del libro. `clearRows` son filas del Registro
+ * que se han editado o borrado en la app: se vacían antes y pueden reutilizarse.
+ */
+export function exportWorkbook(buffer, entries, clearRows = []) {
   const files = unzipSync(new Uint8Array(buffer));
-  const filled = fillSheet(strFromU8(files[SHEET]), entries || []);
+  const filled = fillSheet(strFromU8(files[SHEET]), entries || [], clearRows || []);
   files[SHEET] = strToU8(filled.xml);
   if (filled.lastRow != null) {
     const monthly = strFromU8(files[MONTHLY]);

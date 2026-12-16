@@ -5,9 +5,9 @@ App para anotar gastos e ingresos de Xabier (Dinamarca, moneda base el euro) y s
 ## Qué hace
 
 - **Importar** el `.xlsx` (hoja Registro) la primera vez. Los movimientos y el archivo original se guardan en IndexedDB, en el propio iPhone.
-- **Añadir** fecha, concepto, importe y moneda (DKK o €; el DKK pasa a euros dividiendo entre 7,433, igual que la fórmula del Excel). Arriba hay botones con los conceptos más usados de los últimos 90 días; al elegir un concepto conocido se proponen su categoría y su último importe. Debajo están el resumen del mes en curso (gasto frente a la media de los 12 meses anteriores y presupuestos) y los movimientos creados en la app, con editar y borrar (con «Deshacer»).
+- **Añadir** fecha, concepto, importe y moneda (DKK o €; el DKK pasa a euros dividiendo entre 7,433, igual que la fórmula del Excel). Arriba hay botones con los conceptos más usados de los últimos 90 días; al elegir un concepto conocido se proponen su categoría y su último importe. Debajo están el resumen del mes en curso (gasto frente a la media de los 12 meses anteriores y presupuestos) y los cambios hechos en la app (movimientos nuevos, corregidos y borrados).
 - **Gastos fijos**: plantillas (concepto, importe, moneda, categoría y día del mes). A partir de ese día, la app propone apuntarlos u omitirlos ese mes.
-- **Movimientos**: buscador de todo el historial por concepto, categoría y fechas, con totales del resultado.
+- **Movimientos**: buscador de todo el historial por concepto, categoría y fechas, con totales del resultado. Cualquier movimiento, también los del Excel, se puede editar o borrar ahí mismo (con «Deshacer»). Al exportar, la fila original del Excel se vacía y se escribe la versión corregida; mientras no exportes, «Volver al original del Excel» o «Recuperar» deshacen el cambio.
 - **Semanas** ISO (lunes a domingo), de la más reciente a la más antigua, incluidas las semanas sin movimientos, con total gastado, desglose por categoría, ingresos y neto. La media semanal cuenta todas las semanas transcurridas del año.
 - **Meses** con el mismo criterio: gasto por categoría, total, Salary, Otros ingresos, ingresos, neto y tasa de ahorro (neto / ingresos), y comparación con el mismo periodo del año anterior. Las medias dividen entre los meses transcurridos (en el año en curso, hasta el mes actual). Tocar un mes abre sus movimientos.
 - **Gráficos** dibujados en el dispositivo y ajustados al ancho de la pantalla: gasto e ingresos de 24 meses, reparto por categoría, ahorro acumulado y gasto de las últimas 26 semanas. Al tocar una barra se ven sus cifras; al tocarla otra vez, sus movimientos.
@@ -45,7 +45,7 @@ Los datos solo viven en el navegador del iPhone. La app pide al navegador almace
 1. En **Ajustes**, pulsa **Crear copia de seguridad**. Se genera `Gastos_copia_AAAA-MM-DD.json` con todos los movimientos, los ajustes y el Excel original. Guárdalo en iCloud Drive.
 2. Para recuperarla, **Restaurar copia** sustituye todo lo del dispositivo por el contenido del archivo.
 
-Ajustes avisa si la última copia tiene más de 30 días, y «Movimientos nuevos» avisa si hay entradas sin exportar desde hace más de una semana.
+Ajustes avisa si la última copia tiene más de 30 días, y «Cambios hechos en la app» avisa si hay entradas sin exportar desde hace más de una semana.
 
 ## Importar y exportar
 

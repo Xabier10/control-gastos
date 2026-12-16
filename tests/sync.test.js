@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeData, mergeSettings, reconcileReimport, makeDataFile, readDataFile, redundantApps } from '../sync.js';
+import {
+  mergeData, mergeSettings, reconcileReimport, makeDataFile, readDataFile, redundantApps, visibleTransactions, exportPlan,
+} from '../sync.js';
 
 const xlsxA = new Uint8Array([1, 2, 3]).buffer;
 const xlsxB = new Uint8Array([4, 5, 6]).buffer;
@@ -133,4 +135,33 @@ test('archivo de datos: ida y vuelta', () => {
   assert.throws(() => readDataFile('nope'), /no es un archivo de datos/);
   assert.throws(() => readDataFile(JSON.stringify({ app: 'control-gastos', version: 9, xlsx: 'AA==', txs: [] })), /más nueva/);
   assert.throws(() => readDataFile(JSON.stringify({ app: 'control-gastos', version: 2, xlsx: 'AA==', txs: [{ date: 'x' }] })), /dañados/);
+});
+
+test('correcciones y borrados de filas del Excel', () => {
+  const rows = [{ ...imp('2026-12-01', 'Netto', 5), excelRow: 2 }, { ...imp('2026-12-02', 'Fakta', 7), excelRow: 3 }];
+  const fix = app('f', 'Netto Aarhus', { date: '2026-12-01', amountEur: 6, replaces: { row: 2, baseAt: 1000 } });
+  const gone = app('g', 'Fakta', { date: '2026-12-02', amountEur: 7, replaces: { row: 3, baseAt: 1000 }, voided: true });
+  const all = [...rows, fix, gone];
+  assert.deepEqual(visibleTransactions(all, { at: 1000 }).map((tx) => tx.concept), ['Netto Aarhus']);
+  assert.deepEqual(exportPlan(all, { at: 1000 }), { entries: [fix], clearRows: [2, 3] });
+  // Con otro Excel base, la corrección queda como entrada normal y el borrado deja de aplicarse.
+  assert.deepEqual(visibleTransactions(all, { at: 2000 }).map((tx) => tx.concept), ['Netto', 'Fakta', 'Netto Aarhus']);
+  assert.deepEqual(exportPlan(all, { at: 2000 }).clearRows, []);
+  // Un borrado exportado no cuenta como movimiento repetido.
+  assert.equal(redundantApps([{ ...gone, exported: true }], rows).size, 0);
+  // Al volver a importar, los borrados de filas se descartan.
+  const { keep, deleted } = reconcileReimport(all, rows, 5);
+  assert.deepEqual(keep.map((tx) => tx.uid), ['f']);
+  assert.deepEqual(deleted, { g: 5 });
+});
+
+test('sincronizar: los borrados de filas de un Excel antiguo se descartan', () => {
+  const gone = app('g', 'Fakta', { replaces: { row: 3, baseAt: 1000 }, voided: true });
+  const a = device([gone]);
+  const b = { ...device([]), xlsx: xlsxB, info: { at: 2000 } };
+  const merged = mergeData(a, b, 5000);
+  assert.deepEqual(appsOf(merged), []);
+  assert.equal(merged.deleted.g, 5000);
+  const same = mergeData(a, device([]), 5000);
+  assert.deepEqual(appsOf(same).map((tx) => tx.uid), ['g']);
 });
