@@ -2,9 +2,6 @@
 import { isoWeek } from './excel.js';
 import { CATEGORIES, isExpense, isIncome, normalizeConcept } from './categories.js';
 
-export const BACKUP_APP = 'control-gastos';
-export const BACKUP_VERSION = 1;
-
 export function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -242,68 +239,9 @@ export function filterTransactions(txs, { text = '', category = '', from = '', t
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 }
 
-/** Entradas que hay que conservar al volver a importar: las creadas en la app y aún no exportadas. */
-export function pendingForReimport(txs) {
-  return txs
-    .filter((tx) => tx.origin === 'app' && !tx.exported)
-    .map(({ id, ...rest }) => rest);
-}
-
 export function pendingInfo(txs, now = Date.now()) {
   const pending = txs.filter((tx) => tx.origin === 'app' && !tx.exported);
   if (!pending.length) return { count: 0, oldestDays: 0 };
   const oldest = Math.min(...pending.map((tx) => tx.updatedAt ?? tx.createdAt ?? now));
   return { count: pending.length, oldestDays: Math.floor((now - oldest) / 86400000) };
-}
-
-function toBase64(bytes) {
-  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  let binary = '';
-  for (let i = 0; i < u8.length; i += 0x8000) binary += String.fromCharCode(...u8.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-
-function fromBase64(text) {
-  const binary = atob(text);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-  return out;
-}
-
-export function makeBackup({ txs, xlsx, info, settings }, now = new Date()) {
-  return JSON.stringify({
-    app: BACKUP_APP,
-    version: BACKUP_VERSION,
-    createdAt: now.toISOString(),
-    info: info || null,
-    settings: settings || {},
-    xlsx: xlsx ? toBase64(xlsx) : null,
-    txs: txs.map(({ id, ...rest }) => rest),
-  });
-}
-
-export function readBackup(text) {
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error('El archivo no es una copia de seguridad válida.');
-  }
-  if (!data || data.app !== BACKUP_APP || !Array.isArray(data.txs)) {
-    throw new Error('El archivo no es una copia de seguridad de Control de Gastos.');
-  }
-  if (data.version > BACKUP_VERSION) throw new Error('La copia es de una versión más nueva de la app. Actualízala primero.');
-  if (!data.xlsx) throw new Error('La copia no incluye el Excel original.');
-  for (const tx of data.txs) {
-    if (typeof tx.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(tx.date) || typeof tx.concept !== 'string' || !Number.isFinite(tx.amountEur)) {
-      throw new Error('La copia tiene movimientos dañados.');
-    }
-  }
-  return {
-    txs: data.txs,
-    xlsx: fromBase64(data.xlsx).buffer,
-    info: data.info || null,
-    settings: data.settings || {},
-    createdAt: data.createdAt || null,
-  };
 }

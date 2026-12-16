@@ -26,6 +26,10 @@
     </div>
     <div class="top-actions">
       <button id="exportar" class="btn primary hidden" type="button">Exportar</button>
+      <label id="sincronizar" class="btn icon file-btn hidden" title="Sincronizar con el archivo de iCloud Drive">
+        <span aria-hidden="true">⇅</span><span class="sr-only">Sincronizar</span>
+        <input id="sync-file" type="file" accept=".json,application/json">
+      </label>
       <button id="ajustes" class="btn icon hidden" type="button" aria-label="Ajustes" aria-pressed="false">⚙︎</button>
     </div>
   </header>
@@ -42,6 +46,10 @@
       <p>Importa el Excel de Registro. El archivo y los movimientos se quedan en este dispositivo: no hay cuenta ni servidor.</p>
       <label class="btn primary file-btn">Importar Excel
         <input id="archivo" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      </label>
+      <p class="muted small">¿Ya usas la app en otro dispositivo? Abre el archivo de datos que guardaste en iCloud Drive.</p>
+      <label class="btn file-btn">Abrir Gastos_datos.json
+        <input id="sync-inicial" type="file" accept=".json,application/json">
       </label>
     </section>
 
@@ -122,6 +130,15 @@
 
       <section id="panel-ajustes" class="stack hidden">
         <section class="card stack">
+          <h2>Sincronizar dispositivos</h2>
+          <p class="muted small">Exportar guarda también <b>Gastos_datos.json</b>. Guárdalo en iCloud Drive junto al Excel, sustituyendo el anterior. En otro dispositivo, pulsa ⇅ y elige ese archivo: la app junta los movimientos de los dos sin duplicarlos.</p>
+          <p id="sync-info" class="muted"></p>
+          <button id="guardar-datos" class="btn primary" type="button">Guardar datos en iCloud</button>
+          <label class="btn file-btn">Sincronizar con el archivo
+            <input id="sync-ajustes" type="file" accept=".json,application/json">
+          </label>
+        </section>
+        <section class="card stack">
           <h2>Copia de seguridad</h2>
           <p id="almacen" class="muted"></p>
           <p id="ultima-copia" class="muted"></p>
@@ -129,7 +146,7 @@
           <label class="btn file-btn">Restaurar copia
             <input id="restaurar" type="file" accept=".json,application/json">
           </label>
-          <p class="muted small">La copia es un archivo .json con todos los movimientos, los ajustes y el Excel original. Guárdalo en iCloud Drive.</p>
+          <p class="muted small">La copia es un archivo con fecha con todos los movimientos, los ajustes y el Excel original. Restaurarla sustituye los datos de este dispositivo; para juntar los de dos dispositivos, usa Sincronizar.</p>
         </section>
         <section class="card stack">
           <h2>Presupuesto mensual</h2>
@@ -170,7 +187,7 @@
           <label class="btn file-btn">Volver a importar
             <input id="reimportar" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
           </label>
-          <p class="muted small">Sustituye los movimientos por los del Excel. Las entradas que aún no hayas exportado se conservan.</p>
+          <p class="muted small">Sustituye los movimientos por los del Excel. Las entradas de la app que no estén en él se conservan.</p>
         </section>
       </section>
 

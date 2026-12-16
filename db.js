@@ -39,12 +39,16 @@ export async function loadState(db) {
   const xlsx = await requestToPromise(tx.objectStore('meta').get('xlsx'));
   const info = await requestToPromise(tx.objectStore('meta').get('info'));
   const settings = await requestToPromise(tx.objectStore('meta').get('settings'));
+  const deleted = await requestToPromise(tx.objectStore('meta').get('deleted'));
   await transactionDone(tx);
-  return { txs, xlsx, info, settings: settings || {} };
+  return { txs, xlsx, info, settings: settings || {}, deleted: deleted || {} };
 }
 
-/** Sustituye movimientos, Excel e info. Los ajustes se conservan salvo que se pasen. */
-export async function replaceAll(db, transactions, xlsx, info, settings) {
+/**
+ * Sustituye movimientos, Excel e info. Los ajustes y los borrados se conservan salvo que se pasen;
+ * `addDeleted` se suma a los borrados guardados.
+ */
+export async function replaceAll(db, transactions, xlsx, info, settings, deleted, addDeleted) {
   const tx = db.transaction(['tx', 'meta'], 'readwrite');
   tx.objectStore('tx').clear();
   const store = tx.objectStore('tx');
@@ -52,7 +56,38 @@ export async function replaceAll(db, transactions, xlsx, info, settings) {
   tx.objectStore('meta').put(xlsx, 'xlsx');
   tx.objectStore('meta').put(info, 'info');
   if (settings) tx.objectStore('meta').put(settings, 'settings');
+  if (deleted) tx.objectStore('meta').put(deleted, 'deleted');
+  else if (addDeleted && Object.keys(addDeleted).length) {
+    const meta = tx.objectStore('meta');
+    const current = (await requestToPromise(meta.get('deleted'))) || {};
+    meta.put({ ...current, ...addDeleted }, 'deleted');
+  }
   await transactionDone(tx);
+}
+
+/** Apunta (o quita, con at = null) un borrado para que se propague al sincronizar. */
+export async function setDeleted(db, uid, at) {
+  const tx = db.transaction('meta', 'readwrite');
+  const meta = tx.objectStore('meta');
+  const current = (await requestToPromise(meta.get('deleted'))) || {};
+  if (at == null) delete current[uid];
+  else current[uid] = at;
+  meta.put(current, 'deleted');
+  await transactionDone(tx);
+}
+
+/** Da un uid fijo a las entradas de la app que aún no lo tienen (las de versiones anteriores). */
+export async function assignUids(db, rows, makeUid) {
+  const missing = rows.filter((row) => row.origin === 'app' && !row.uid);
+  if (!missing.length) return false;
+  const tx = db.transaction('tx', 'readwrite');
+  const store = tx.objectStore('tx');
+  for (const row of missing) {
+    row.uid = makeUid();
+    store.put(row);
+  }
+  await transactionDone(tx);
+  return true;
 }
 
 export async function saveSettings(db, settings) {
@@ -95,6 +130,7 @@ export async function markExported(db, ids) {
     const row = await requestToPromise(store.get(id));
     if (row) {
       row.exported = true;
+      row.exportedAt = Date.now();
       store.put(row);
     }
   }

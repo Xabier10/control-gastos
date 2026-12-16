@@ -12,13 +12,31 @@ App para anotar gastos e ingresos de Xabier (Dinamarca, moneda base el euro) y s
 - **Meses** con el mismo criterio: gasto por categoría, total, Salary, Otros ingresos, ingresos, neto y tasa de ahorro (neto / ingresos), y comparación con el mismo periodo del año anterior. Las medias dividen entre los meses transcurridos (en el año en curso, hasta el mes actual). Tocar un mes abre sus movimientos.
 - **Gráficos** dibujados en el dispositivo y ajustados al ancho de la pantalla: gasto e ingresos de 24 meses, reparto por categoría, ahorro acumulado y gasto de las últimas 26 semanas. Al tocar una barra se ven sus cifras; al tocarla otra vez, sus movimientos.
 - **Exportar Excel** reescribe las entradas de la app sobre una copia del archivo original (el original guardado no se modifica) y lo ofrece con la hoja de compartir de iOS para guardarlo en iCloud Drive. El nombre es `Gastos_AAAA-MM-DD.xlsx`. Las entradas solo se marcan como exportadas cuando confirmas que lo has guardado.
-- **Ajustes** (⚙︎): copia de seguridad, presupuestos, gastos fijos y volver a importar.
+- **Sincronizar** (⇅) entre dispositivos (iPhone, iPad, Mac) con un archivo en iCloud Drive. Ver abajo.
+- **Ajustes** (⚙︎): sincronización, copia de seguridad, presupuestos, gastos fijos y volver a importar.
 
 La categoría automática mira, en este orden, el concepto ya visto (el más frecuente y, si empatan, el más reciente), las reglas de palabras del Excel, un voto por palabras del historial y, si nada encaja, Puntuales (resto). Una corrección manual enseña ese concepto para la próxima vez.
 
 ## Privacidad
 
 Los movimientos y el Excel no salen del iPhone. No hay servidor, cuentas ni analítica, y la app no hace peticiones a otros sitios. Este repositorio solo contiene el código. No subas el `.xlsx` real: `*.xlsx` está en `.gitignore`.
+
+## Usar la app en varios dispositivos
+
+Safari no deja que una web lea o escriba sola en iCloud Drive: solo puede guardar mediante la hoja de compartir y abrir los archivos que eliges tú. Por eso la sincronización usa un archivo, `Gastos_datos.json`, que guardas en iCloud Drive:
+
+1. **Exportar** comparte a la vez el Excel y `Gastos_datos.json`. En la hoja de compartir elige *Guardar en Archivos* y la misma carpeta de iCloud Drive de siempre. Si ya estaba el archivo, elige sustituirlo. También se puede guardar solo el archivo de datos desde Ajustes → *Guardar datos en iCloud*.
+2. En el otro dispositivo, pulsa **⇅** y elige `Gastos_datos.json`. La app **combina** los datos, no los sustituye:
+   - Las entradas creadas en cualquiera de los dispositivos se juntan sin duplicarse, porque cada una lleva un identificador propio.
+   - Si una entrada se editó en los dos, gana la edición más reciente.
+   - Lo borrado en un dispositivo se borra también en el otro.
+   - Se usa el Excel importado más recientemente en cualquiera de los dos. Las entradas que ya están en él dejan de contar como entradas de la app.
+   - Presupuestos y gastos fijos: gana la versión cambiada más recientemente.
+3. Si el dispositivo tenía cambios que el archivo no, la app lo avisa y ofrece **Guardar en iCloud** para que el otro también los reciba.
+
+En un dispositivo nuevo no hace falta el Excel: en la pantalla inicial, *Abrir Gastos_datos.json*.
+
+Para no perder nada, sincroniza (⇅) antes de empezar a apuntar en un dispositivo y guarda el archivo (Exportar o *Guardar datos en iCloud*) al terminar.
 
 ## Copia de seguridad
 
@@ -35,7 +53,7 @@ Ajustes avisa si la última copia tiene más de 30 días, y «Movimientos nuevos
 2. Apunta los movimientos nuevos en **Añadir**.
 3. Pulsa **Exportar**. En el iPhone se abre la hoja de compartir: elige Guardar en Archivos y la carpeta de iCloud Drive. Si el navegador no puede compartir archivos, se descarga el `.xlsx`. Después, confirma «Sí, guardado» para marcar las entradas como exportadas.
 4. Volver a exportar no duplica filas: parte otra vez del Excel original guardado y vuelve a escribir todas las entradas creadas en la app. Las que ya exportaste quedan marcadas.
-5. **Volver a importar** (en Ajustes) sustituye los movimientos por los del Excel elegido, pero conserva las entradas que aún no habías exportado y los ajustes. Pide confirmación.
+5. **Volver a importar** (en Ajustes) sustituye los movimientos por los del Excel elegido, pero conserva los ajustes y las entradas de la app que no estén en ese Excel. Pide confirmación.
 
 Deporte no tiene fórmula en el Excel: si eliges esa categoría, la exportación escribe un 1 a mano, igual que en la hoja. Si la categoría no es la que darían las fórmulas de la fila, se escribe un 1 en su columna y un 0 en las que entrarían en conflicto.
 
@@ -60,9 +78,10 @@ npm test
 
 GitHub Actions las pasa en cada push (`.github/workflows/test.yml`). Sin el Excel real corren:
 
-- `tests/stats.test.js`: cálculos (medias, presupuestos, gastos fijos, búsqueda, copia de seguridad).
+- `tests/stats.test.js`: cálculos (medias, presupuestos, gastos fijos, búsqueda).
+- `tests/sync.test.js`: combinar datos de dos dispositivos y el archivo de datos.
 - `tests/synthetic.test.js`: importar y exportar con un libro sintético que imita la hoja Registro (`tests/fixtures/workbook.js`).
-- `tests/e2e.test.js`: recorre la app en Chromium a tamaño de iPhone, sin red incluida. Con `SCREENSHOTS_DIR=/ruta` guarda capturas.
+- `tests/e2e.test.js`: recorre la app en Chromium a tamaño de iPhone, sin red incluida, y sincroniza dos dispositivos. Con `SCREENSHOTS_DIR=/ruta` guarda capturas.
 
 Las pruebas con el Excel real necesitan además LibreOffice. El archivo no está en el repositorio; indícalo con `SAMPLE_XLSX`:
 

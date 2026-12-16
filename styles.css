@@ -314,3 +314,5 @@ tr.clickable:active td, tr.clickable:focus-visible td { background: color-mix(in
 .toast-actions { display: flex; gap: 8px; }
 .toast .btn { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--card) 40%, transparent); min-height: 38px; }
 .toast .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

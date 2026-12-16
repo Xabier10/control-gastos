@@ -1,14 +1,17 @@
 import {
   openDatabase, loadState, replaceAll, saveTransaction, deleteTransaction, markExported, saveSettings, addTransactions,
+  setDeleted, assignUids,
 } from './db.js';
 import { parseWorkbook, exportWorkbook, isoWeek, DKK_PER_EUR } from './excel.js';
 import { CATEGORIES, buildIndex, suggestCategory, categoryById } from './categories.js';
 import { drawMonthly, drawCategories, drawCumulative, drawWeekly } from './charts.js';
 import {
   todayISO, parseAmount, round4, totals, monthKey, shiftMonth, lastDayOfMonth, monthSpan, weeksOfYear,
-  frequentConcepts, lastAmountFor, dueRecurring, monthSummary, yearToDate, filterTransactions,
-  pendingForReimport, pendingInfo, makeBackup, readBackup,
+  frequentConcepts, lastAmountFor, dueRecurring, monthSummary, yearToDate, filterTransactions, pendingInfo,
 } from './stats.js';
+import {
+  newUid, reconcileReimport, mergeData, makeDataFile, readDataFile, SYNC_FILENAME,
+} from './sync.js';
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -19,6 +22,7 @@ const COLORS = {
 };
 const TABS = ['anadir', 'movimientos', 'semanas', 'meses', 'graficos'];
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const LOCAL_SETTINGS = ['lastBackupAt', 'syncedAt'];
 const MOV_PAGE = 100;
 const BACKUP_WARN_DAYS = 30;
 const PENDING_WARN_DAYS = 7;
@@ -37,6 +41,7 @@ let index = buildIndex([]);
 let xlsx = null;
 let info = null;
 let settings = {};
+let deleted = {};
 let currency = 'DKK';
 let manual = false;
 let autoAmount = false;
@@ -154,29 +159,37 @@ function fillCategorySelect(select, { all = false } = {}) {
   }
 }
 
-async function shareOrDownload(blob, name) {
-  const file = new File([blob], name, { type: blob.type });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+/** Abre la hoja de compartir con los archivos (para «Guardar en Archivos» → iCloud Drive) o los descarga. */
+async function shareOrDownload(items) {
+  const files = items.map(({ blob, name }) => new File([blob], name, { type: blob.type }));
+  if (navigator.canShare && navigator.canShare({ files })) {
     try {
-      await navigator.share({ files: [file], title: name });
+      await navigator.share({ files });
       return 'shared';
     } catch (error) {
       if (error && error.name === 'AbortError') return 'cancelled';
     }
   }
-  const a = document.createElement('a');
-  const url = URL.createObjectURL(blob);
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  for (const { blob, name } of items) {
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
   return 'downloaded';
 }
 
+function dataFileBlob() {
+  return new Blob([makeDataFile({ txs, xlsx, info, settings, deleted })], { type: 'application/json' });
+}
+
 async function updateSettings(change) {
-  settings = { ...settings, ...change };
+  const shared = Object.keys(change).some((key) => !LOCAL_SETTINGS.includes(key));
+  settings = { ...settings, ...change, ...(shared ? { updatedAt: Date.now() } : {}) };
   await saveSettings(db, settings);
 }
 
@@ -283,6 +296,7 @@ function recurringRow(tpl) {
     amountEur,
     category: tpl.category,
     origin: 'app',
+    uid: newUid(),
     exported: false,
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -432,13 +446,15 @@ function startEdit(tx) {
 
 async function removeTx(tx) {
   await deleteTransaction(db, tx.id);
+  if (tx.uid) await setDeleted(db, tx.uid, Date.now());
   if (editingId === tx.id) resetForm();
   await refresh();
   toast(`Borrado: ${tx.concept}`, [{
     label: 'Deshacer',
     primary: true,
     onClick: async () => {
-      await saveTransaction(db, tx);
+      await saveTransaction(db, { ...tx, updatedAt: Date.now() });
+      if (tx.uid) await setDeleted(db, tx.uid, null);
       await refresh();
     },
   }], 7000);
@@ -717,6 +733,8 @@ function renderSettings() {
   const old = !last || Date.now() - last > BACKUP_WARN_DAYS * 86400000;
   $('ultima-copia').textContent = last ? `Última copia: ${daysAgo(last)}.` : 'Todavía no has hecho ninguna copia.';
   $('ultima-copia').className = old ? 'warn' : 'muted';
+  const synced = settings.syncedAt;
+  $('sync-info').textContent = synced ? `Última vez: ${daysAgo(synced)}.` : 'Aún no has sincronizado este dispositivo.';
   $('excel-info').textContent = info ? `${info.name || 'Excel'} · importado ${daysAgo(info.at)} · ${entero.format(info.count || 0)} movimientos` : '';
 
   const form = $('presupuestos');
@@ -790,9 +808,7 @@ async function onAddRecurring(event) {
 async function createBackup() {
   showError('');
   try {
-    const name = `Gastos_copia_${todayISO()}.json`;
-    const blob = new Blob([makeBackup({ txs, xlsx, info, settings })], { type: 'application/json' });
-    const result = await shareOrDownload(blob, name);
+    const result = await shareOrDownload([{ blob: dataFileBlob(), name: `Gastos_copia_${todayISO()}.json` }]);
     if (result === 'cancelled') return;
     await updateSettings({ lastBackupAt: Date.now() });
     renderSettings();
@@ -806,10 +822,10 @@ async function restoreBackup(file) {
   if (!file) return;
   showError('');
   try {
-    const backup = readBackup(await file.text());
+    const backup = readDataFile(await file.text());
     const when = backup.createdAt ? ` del ${backup.createdAt.slice(0, 10)}` : '';
     if (!confirm(`Se sustituirán todos los datos de este dispositivo por la copia${when} (${entero.format(backup.txs.length)} movimientos). ¿Continuar?`)) return;
-    await replaceAll(db, backup.txs, backup.xlsx, backup.info, backup.settings);
+    await replaceAll(db, backup.txs, backup.xlsx, backup.info, { ...backup.settings, lastBackupAt: settings.lastBackupAt }, backup.deleted);
     await refresh();
     resetForm();
     showTab('anadir');
@@ -828,6 +844,7 @@ function renderShell() {
   $('tabs').classList.toggle('hidden', !ready);
   $('exportar').classList.toggle('hidden', !ready);
   $('ajustes').classList.toggle('hidden', !ready);
+  $('sincronizar').classList.toggle('hidden', !ready);
   $('resumen').textContent = ready ? `${entero.format(txs.length)} movimientos` : 'En este iPhone';
   if (!ready) return;
   renderConcepts();
@@ -866,17 +883,15 @@ async function refresh() {
   xlsx = state.xlsx || null;
   info = state.info || null;
   settings = state.settings || {};
+  deleted = state.deleted || {};
+  await assignUids(db, txs, newUid);
   index = buildIndex(txs);
   renderShell();
 }
 
 async function importFile(file, replacing) {
   if (!file) return;
-  const keep = replacing ? pendingForReimport(txs) : [];
-  if (replacing && txs.length) {
-    const kept = keep.length ? ` Se conservan ${pendientes(keep.length)} sin exportar.` : '';
-    if (!confirm(`Los movimientos se sustituirán por los del Excel.${kept} ¿Continuar?`)) return;
-  }
+  if (replacing && txs.length && !confirm('Los movimientos se sustituirán por los del Excel. Las entradas de la app que no estén en él se conservan. ¿Continuar?')) return;
   showError('');
   setStatus('Importando…');
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -884,13 +899,15 @@ async function importFile(file, replacing) {
     const buffer = await file.arrayBuffer();
     const parsed = parseWorkbook(buffer);
     if (!parsed.transactions.length) throw new Error('No hay movimientos en la hoja Registro.');
-    await replaceAll(db, [...parsed.transactions, ...keep], buffer, { name: file.name, at: Date.now(), count: parsed.transactions.length });
+    const now = Date.now();
+    const { keep, deleted: gone } = replacing ? reconcileReimport(txs, parsed.transactions, now) : { keep: [], deleted: {} };
+    await replaceAll(db, [...parsed.transactions, ...keep], buffer, { name: file.name, at: now, count: parsed.transactions.length }, null, null, gone);
     setStatus('');
     await refresh();
     resetForm();
     showTab('anadir');
     requestPersistence();
-    if (keep.length) toast(`Excel importado. Se han conservado ${pendientes(keep.length)} sin exportar.`);
+    if (keep.length) toast(`Excel importado. Se han conservado ${pendientes(keep.length)} de la app que no estaban en él.`);
   } catch (error) {
     setStatus('');
     showError(error.message || 'No se ha podido leer el Excel.');
@@ -916,6 +933,7 @@ async function onSubmit(event) {
     amountEur: round4(currency === 'DKK' ? amountInput / DKK_PER_EUR : amountInput),
     category,
     origin: 'app',
+    uid: newUid(),
     exported: false,
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -924,6 +942,7 @@ async function onSubmit(event) {
   if (editing) {
     const previous = txs.find((tx) => tx.id === editingId);
     row.id = editingId;
+    row.uid = previous?.uid || row.uid;
     row.createdAt = previous?.createdAt || row.createdAt;
   }
   await saveTransaction(db, row);
@@ -940,22 +959,22 @@ async function exportFile() {
   try {
     const apps = txs.filter((tx) => tx.origin === 'app');
     const bytes = exportWorkbook(xlsx, apps);
-    const result = await shareOrDownload(new Blob([bytes], { type: XLSX_TYPE }), `Gastos_${todayISO()}.xlsx`);
+    const result = await shareOrDownload([
+      { blob: new Blob([bytes], { type: XLSX_TYPE }), name: `Gastos_${todayISO()}.xlsx` },
+      { blob: dataFileBlob(), name: SYNC_FILENAME },
+    ]);
     setStatus('');
     if (result === 'cancelled') return;
     const ids = apps.filter((tx) => !tx.exported).map((tx) => tx.id);
-    if (!ids.length) {
-      toast('Excel listo. Guárdalo en iCloud Drive.');
-      return;
-    }
-    toast('¿Has guardado el Excel en Archivos?', [
+    toast(`¿Has guardado los dos archivos en iCloud Drive? Si ya estaba ${SYNC_FILENAME}, elige sustituirlo.`, [
       {
-        label: 'Sí, guardado',
+        label: 'Sí, guardados',
         primary: true,
         onClick: async () => {
-          await markExported(db, ids);
+          if (ids.length) await markExported(db, ids);
+          await updateSettings({ syncedAt: Date.now() });
           await refresh();
-          toast(`${pendientes(ids.length)} marcadas como exportadas.`, [], 3000);
+          toast(ids.length ? `${pendientes(ids.length)} marcadas como exportadas.` : 'Listo.', [], 3000);
         },
       },
       { label: 'Todavía no' },
@@ -963,6 +982,56 @@ async function exportFile() {
   } catch (error) {
     setStatus('');
     showError(error.message || 'No se ha podido exportar.');
+  }
+}
+
+// ---------- sincronizar con otros dispositivos ----------
+
+async function saveDataFile() {
+  showError('');
+  try {
+    const result = await shareOrDownload([{ blob: dataFileBlob(), name: SYNC_FILENAME }]);
+    if (result === 'cancelled') return;
+    await updateSettings({ syncedAt: Date.now() });
+    if (tab === 'ajustes') renderSettings();
+    toast(`Guárdalo en iCloud Drive como ${SYNC_FILENAME} (sustituye el anterior).`);
+  } catch (error) {
+    showError(error.message || 'No se ha podido preparar el archivo.');
+  }
+}
+
+function syncSummary(report) {
+  const parts = [];
+  if (report.added) parts.push(`${entero.format(report.added)} ${report.added === 1 ? 'nuevo' : 'nuevos'}`);
+  if (report.updated) parts.push(`${entero.format(report.updated)} ${report.updated === 1 ? 'cambiado' : 'cambiados'}`);
+  if (report.removed) parts.push(`${entero.format(report.removed)} ${report.removed === 1 ? 'borrado' : 'borrados'}`);
+  if (report.baseFromRemote) parts.push('Excel más reciente');
+  return parts.length ? `Sincronizado: ${parts.join(', ')}.` : 'Ya estaba todo al día.';
+}
+
+async function syncFromFile(file) {
+  if (!file) return;
+  showError('');
+  setStatus('Sincronizando…');
+  try {
+    const remote = readDataFile(await file.text());
+    const merged = mergeData({ txs, xlsx, info, settings, deleted }, remote);
+    await replaceAll(db, merged.txs, merged.xlsx, merged.info, { ...merged.settings, syncedAt: Date.now() }, merged.deleted);
+    setStatus('');
+    if (editingId != null) resetForm();
+    await refresh();
+    if (tab === 'ajustes') renderSettings();
+    requestPersistence();
+    const message = syncSummary(merged.report);
+    if (merged.report.remoteBehind) {
+      toast(`${message} Este dispositivo tiene cambios que el archivo no: guárdalo otra vez en iCloud.`, [
+        { label: 'Guardar en iCloud', primary: true, onClick: saveDataFile },
+        { label: 'Luego' },
+      ], 0);
+    } else toast(message);
+  } catch (error) {
+    setStatus('');
+    showError(error.message || 'No se ha podido sincronizar.');
   }
 }
 
@@ -1030,6 +1099,10 @@ function bind() {
   $('cancelar').addEventListener('click', resetForm);
   $('archivo').addEventListener('change', (event) => importFile(event.target.files[0], false).finally(() => { event.target.value = ''; }));
   $('reimportar').addEventListener('change', (event) => importFile(event.target.files[0], true).finally(() => { event.target.value = ''; }));
+  for (const id of ['sync-file', 'sync-inicial', 'sync-ajustes']) {
+    $(id).addEventListener('change', (event) => syncFromFile(event.target.files[0]).finally(() => { event.target.value = ''; }));
+  }
+  $('guardar-datos').addEventListener('click', saveDataFile);
   $('restaurar').addEventListener('change', (event) => restoreBackup(event.target.files[0]).finally(() => { event.target.value = ''; }));
   $('exportar').addEventListener('click', exportFile);
   $('ajustes').addEventListener('click', () => showTab(tab === 'ajustes' ? 'anadir' : 'ajustes'));

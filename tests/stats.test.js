@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseAmount, totals, monthSpan, weekSpan, weeksOfYear, frequentConcepts, lastAmountFor, dueRecurring,
-  recurringDate, monthSummary, yearToDate, filterTransactions, pendingForReimport, pendingInfo, makeBackup, readBackup,
-  lastDayOfMonth,
+  recurringDate, monthSummary, yearToDate, filterTransactions, pendingInfo, lastDayOfMonth,
 } from '../stats.js';
 
 const tx = (date, concept, amountEur, category, extra = {}) => ({ date, concept, amountEur, category, amountInput: amountEur, currency: 'EUR', origin: 'import', exported: true, ...extra });
@@ -93,29 +92,11 @@ test('filtrar movimientos', () => {
   assert.equal(filterTransactions(list).length, 2);
 });
 
-test('al volver a importar se conservan las entradas pendientes', () => {
+test('entradas pendientes y antigüedad', () => {
   const list = [
     tx('2026-12-01', 'Excel', 1, 'supermercado', { id: 1 }),
     tx('2026-12-02', 'Exportada', 1, 'supermercado', { id: 2, origin: 'app', exported: true }),
     tx('2026-12-03', 'Pendiente', 1, 'supermercado', { id: 3, origin: 'app', exported: false, createdAt: 0 }),
   ];
-  const keep = pendingForReimport(list);
-  assert.deepEqual(keep.map((t) => t.concept), ['Pendiente']);
-  assert.equal('id' in keep[0], false);
   assert.deepEqual(pendingInfo(list, 3 * 86400000), { count: 1, oldestDays: 3 });
-});
-
-test('copia de seguridad: ida y vuelta', () => {
-  const xlsx = new Uint8Array([80, 75, 3, 4, 0, 255]);
-  const list = [tx('2026-12-01', 'Netto', 10, 'supermercado', { id: 7 })];
-  const text = makeBackup({ txs: list, xlsx, info: { name: 'a.xlsx' }, settings: { budgets: { luz: 50 } } }, new Date('2026-12-16T10:00:00Z'));
-  const back = readBackup(text);
-  assert.deepEqual(new Uint8Array(back.xlsx), xlsx);
-  assert.equal(back.txs[0].concept, 'Netto');
-  assert.equal('id' in back.txs[0], false);
-  assert.deepEqual(back.settings, { budgets: { luz: 50 } });
-  assert.equal(back.createdAt, '2026-12-16T10:00:00.000Z');
-  assert.throws(() => readBackup('{}'), /no es una copia/);
-  assert.throws(() => readBackup('nope'), /no es una copia/);
-  assert.throws(() => readBackup(JSON.stringify({ app: 'control-gastos', version: 1, xlsx: 'AA==', txs: [{ date: 'x' }] })), /dañados/);
 });

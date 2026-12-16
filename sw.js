@@ -1,5 +1,5 @@
 // Sube VERSION en cada cambio publicado: así la app avisa de que hay una versión nueva.
-const VERSION = '2';
+const VERSION = '3';
 const CACHE = `gastos-v${VERSION}`;
 const NETWORK_TIMEOUT_MS = 3000;
 const ASSETS = [
@@ -12,6 +12,7 @@ const ASSETS = [
   './categories.js',
   './charts.js',
   './stats.js',
+  './sync.js',
   './manifest.json',
   './icon-180.png',
   './icon-512.png',

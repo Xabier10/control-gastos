@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { makeWorkbook } from './fixtures/workbook.js';
 import { parseWorkbook } from '../excel.js';
-import { readBackup } from '../stats.js';
+import { readDataFile } from '../sync.js';
 
 let chromium = null;
 try {
@@ -56,13 +56,28 @@ async function shot(page, name) {
   await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
 }
 
-async function download(page, click) {
-  const pending = page.waitForEvent('download');
+/** Pulsa y guarda las `count` descargas que provoca (sin hoja de compartir, la app descarga). */
+async function downloads(page, click, count = 1) {
+  const files = [];
+  const done = new Promise((resolve) => {
+    const onDownload = async (file) => {
+      const path = join(mkdtempSync(join(tmpdir(), 'gastos-dl-')), file.suggestedFilename());
+      await file.saveAs(path);
+      files.push({ path, name: file.suggestedFilename() });
+      if (files.length === count) {
+        page.off('download', onDownload);
+        resolve();
+      }
+    };
+    page.on('download', onDownload);
+  });
   await click();
-  const file = await pending;
-  const path = join(mkdtempSync(join(tmpdir(), 'gastos-dl-')), file.suggestedFilename());
-  await file.saveAs(path);
-  return { path, name: file.suggestedFilename() };
+  await done;
+  return files;
+}
+
+async function download(page, click) {
+  return (await downloads(page, click, 1))[0];
 }
 
 test('la PWA funciona de principio a fin', { timeout: 120000, skip: !chromium && 'falta playwright' }, async () => {
@@ -162,32 +177,73 @@ test('la PWA funciona de principio a fin', { timeout: 120000, skip: !chromium &&
     assert.match(await page.locator('#recientes').innerText(), /Alquiler/);
     await shot(page, '05-mes');
 
-    // Exportar: solo se marca como exportado al confirmar.
-    const xlsx = await download(page, () => page.click('#exportar'));
+    // Exportar: Excel y archivo de datos; solo se marca como exportado al confirmar.
+    const exported = await downloads(page, () => page.click('#exportar'), 2);
+    const xlsx = exported.find((file) => file.name.endsWith('.xlsx'));
+    const dataFile = exported.find((file) => file.name === 'Gastos_datos.json');
+    assert.ok(dataFile, exported.map((file) => file.name).join(','));
     assert.match(xlsx.name, /^Gastos_\d{4}-\d{2}-\d{2}\.xlsx$/);
+    assert.equal(readDataFile(readFileSync(dataFile.path, 'utf8')).txs.length, 7);
     const concepts = parseWorkbook(readFileSync(xlsx.path)).transactions.map((tx) => tx.concept);
     assert.ok(concepts.includes('Alquiler') && concepts.filter((c) => c === 'Fakta').length === 2);
     assert.match(await page.locator('#pendientes').innerText(), /2 entradas sin exportar/);
-    await page.locator('#toast .btn', { hasText: 'Sí, guardado' }).click();
+    await page.locator('#toast .btn', { hasText: 'Sí, guardados' }).click();
     await page.waitForFunction(() => document.querySelector('#pendientes').textContent === 'Todo exportado');
 
     // Copia de seguridad.
     await page.click('#ajustes');
     const backup = await download(page, () => page.click('#copia'));
-    const data = readBackup(readFileSync(backup.path, 'utf8'));
+    const data = readDataFile(readFileSync(backup.path, 'utf8'));
     assert.equal(data.txs.length, 7);
     assert.equal(data.settings.budgets.supermercado, 100);
     await page.waitForFunction(() => /hoy/.test(document.querySelector('#ultima-copia').textContent));
 
-    // Volver a importar conserva lo pendiente.
+    // Otro dispositivo: empieza desde el archivo de datos, añade algo y lo devuelve.
+    const other = await browser.newContext({ locale: 'es-ES', timezoneId: 'Europe/Copenhagen', viewport: { width: 390, height: 844 }, acceptDownloads: true });
+    const pageB = await other.newPage();
+    pageB.on('pageerror', (error) => errors.push(`B: ${error}`));
+    await pageB.goto(base, { waitUntil: 'networkidle' });
+    await pageB.setInputFiles('#sync-inicial', dataFile.path);
+    await pageB.waitForFunction(() => /7 movimientos/.test(document.querySelector('#resumen').textContent));
+    await pageB.fill('#concepto', 'Desde el iPad');
+    await pageB.fill('#importe', '9');
+    await pageB.click('#guardar');
+    await pageB.locator('#recientes .entry', { hasText: 'Alquiler' }).locator('.btn.danger').click();
+    await pageB.waitForFunction(() => !/Alquiler/.test(document.querySelector('#recientes').textContent));
+    await pageB.click('#ajustes');
+    const fromB = await download(pageB, () => pageB.click('#guardar-datos'));
+    await shot(pageB, '06-ipad-ajustes');
+
+    // De vuelta en el primero: ⇅ junta los cambios (alta y borrado) sin duplicar.
     await page.click('#tab-anadir');
-    await page.fill('#concepto', 'Pendiente');
-    await page.fill('#importe', '5');
+    await page.fill('#concepto', 'Solo en el iPhone');
+    await page.fill('#importe', '3');
     await page.click('#guardar');
+    await page.waitForFunction(() => /8 movimientos/.test(document.querySelector('#resumen').textContent));
+    await page.setInputFiles('#sync-file', fromB.path);
+    await page.waitForFunction(() => /Desde el iPad/.test(document.querySelector('#recientes').textContent));
+    assert.match(await page.locator('#resumen').innerText(), /8 movimientos/);
+    const recientes = await page.locator('#recientes').innerText();
+    assert.match(recientes, /Desde el iPad/);
+    assert.match(recientes, /Solo en el iPhone/);
+    assert.doesNotMatch(recientes, /Alquiler/);
+    assert.match(await page.locator('#toast').innerText(), /1 nuevo, 1 borrado/);
+    await page.locator('#toast .btn', { hasText: 'Luego' }).click();
+    await shot(page, '07-sincronizado');
+
+    // Y al revés: el segundo recibe lo que solo tenía el primero.
+    const fromA = await download(page, async () => { await page.click('#ajustes'); await page.click('#guardar-datos'); });
+    await pageB.setInputFiles('#sync-file', fromA.path);
+    await pageB.waitForFunction(() => /Solo en el iPhone/.test(document.querySelector('#recientes').textContent));
+    assert.match(await pageB.locator('#toast').innerText(), /Sincronizado: 1 nuevo, 1 cambiado\./);
+    await other.close();
+
+    // Volver a importar conserva las entradas de la app que no están en el Excel.
     await page.click('#ajustes');
     await page.setInputFiles('#reimportar', xlsxPath);
-    await page.waitForFunction(() => /6 movimientos/.test(document.querySelector('#resumen').textContent));
-    assert.match(await page.locator('#recientes').innerText(), /Pendiente/);
+    await page.waitForFunction(() => /Se han conservado 3 /.test(document.querySelector('#toast').textContent));
+    assert.match(await page.locator('#resumen').innerText(), /8 movimientos/);
+    assert.match(await page.locator('#recientes').innerText(), /Solo en el iPhone/);
 
     // Restaurar la copia.
     await page.click('#ajustes');
