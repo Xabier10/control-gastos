@@ -263,7 +263,7 @@ test('la PWA funciona de principio a fin', { timeout: 120000, skip: !chromium &&
       return { manifest, active: Boolean(ready.active) };
     });
     assert.equal(meta.active, true);
-    assert.equal(meta.manifest.shortcuts.length, 2);
+    assert.equal(meta.manifest.shortcuts.length, 3);
     assert.ok(meta.manifest.icons.some((icon) => icon.purpose === 'maskable'));
 
     // Sin red: la app sigue cargando desde la caché.
@@ -347,6 +347,79 @@ test('se corrigen y borran movimientos del Excel desde Movimientos', { timeout: 
     await page.click('#tab-movimientos');
     await page.fill('#buscar', 'payslip');
     await page.waitForFunction(() => /Payslip[\s\S]*3000,00\s€[\s\S]*Excel/.test(document.querySelector('#lista-movs').textContent));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('gasto rápido al abrir la app', { timeout: 120000, skip: !chromium && 'falta playwright' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gastos-e2e-'));
+  const xlsxPath = join(dir, 'Registro.xlsx');
+  writeFileSync(xlsxPath, makeWorkbook());
+  const server = await startServer();
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ locale: 'es-ES', timezoneId: 'Europe/Copenhagen', viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  try {
+    await page.goto(base, { waitUntil: 'networkidle' });
+    assert.equal(await page.evaluate(() => document.querySelector('#rapido').open), false, 'sin datos no aparece');
+    await page.setInputFiles('#archivo', xlsxPath);
+    await page.waitForFunction(() => /5 movimientos/.test(document.querySelector('#resumen').textContent));
+
+    // Al abrir la app aparece la ventana, con el importe listo para escribir.
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelector('#rapido').open);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'rp-importe');
+    await page.keyboard.type('45');
+    await page.locator('#rp-frecuentes .chip', { hasText: 'Fakta' }).click();
+    assert.equal(await page.inputValue('#rp-importe'), '45', 'el importe escrito no se sustituye');
+    assert.match(await page.locator('#rp-info').innerText(), /Supermercado · hoy · ≈ 6,05/);
+    await shot(page, '10-rapido');
+    await page.click('#rp-guardar');
+    await page.waitForFunction(() => /6 movimientos/.test(document.querySelector('#resumen').textContent));
+    assert.equal(await page.evaluate(() => document.querySelector('#rapido').open), false);
+    assert.match(await page.locator('#recientes').innerText(), /Fakta[\s\S]*Supermercado · 45,00 kr/);
+
+    // Desde ⚡, con el último importe del concepto; Deshacer lo quita.
+    await page.click('#rapido-btn');
+    await page.fill('#rp-concepto', 'Alquiler');
+    assert.equal(await page.inputValue('#rp-importe'), '7433,00');
+    await page.click('#rp-guardar');
+    await page.waitForFunction(() => /7 movimientos/.test(document.querySelector('#resumen').textContent));
+    await page.locator('#toast .btn', { hasText: 'Deshacer' }).click();
+    await page.waitForFunction(() => /6 movimientos/.test(document.querySelector('#resumen').textContent));
+
+    // Sin importe no se guarda.
+    await page.click('#rapido-btn');
+    await page.fill('#rp-concepto', 'Nuevo sitio');
+    await page.click('#rp-guardar');
+    assert.equal(await page.evaluate(() => document.querySelector('#rapido').open), true);
+    assert.match(await page.locator('#resumen').innerText(), /6 movimientos/);
+    await page.click('#rp-cerrar');
+
+    // Se puede desactivar; el acceso directo lo abre igualmente.
+    await page.click('#ajustes');
+    await page.uncheck('#rapido-inicio');
+    await page.waitForFunction(() => new Promise((resolve) => {
+      const open = indexedDB.open('control-gastos');
+      open.onsuccess = () => {
+        const req = open.result.transaction('meta').objectStore('meta').get('settings');
+        req.onsuccess = () => {
+          open.result.close();
+          resolve(req.result?.quickOnLaunch === false);
+        };
+      };
+    }));
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => /6 movimientos/.test(document.querySelector('#resumen').textContent));
+    assert.equal(await page.evaluate(() => document.querySelector('#rapido').open), false);
+    await page.goto(`${base}?accion=rapido`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelector('#rapido').open);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

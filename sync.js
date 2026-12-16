@@ -17,7 +17,7 @@ import { normalizeConcept } from './categories.js';
 export const DATA_APP = 'control-gastos';
 export const DATA_VERSION = 2;
 export const SYNC_FILENAME = 'Gastos_datos.json';
-const LOCAL_SETTINGS = ['lastBackupAt', 'syncedAt'];
+const LOCAL_SETTINGS = ['lastBackupAt', 'syncedAt', 'quickOnLaunch'];
 
 export function newUid() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
