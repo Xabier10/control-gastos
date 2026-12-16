@@ -279,3 +279,77 @@ test('la PWA funciona de principio a fin', { timeout: 120000, skip: !chromium &&
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('se corrigen y borran movimientos del Excel desde Movimientos', { timeout: 120000, skip: !chromium && 'falta playwright' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gastos-e2e-'));
+  const xlsxPath = join(dir, 'Registro.xlsx');
+  writeFileSync(xlsxPath, makeWorkbook());
+  const server = await startServer();
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ locale: 'es-ES', timezoneId: 'Europe/Copenhagen', viewport: { width: 390, height: 844 }, acceptDownloads: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'networkidle' });
+    await page.setInputFiles('#archivo', xlsxPath);
+    await page.waitForFunction(() => /5 movimientos/.test(document.querySelector('#resumen').textContent));
+    await page.click('#tab-movimientos');
+
+    // Corregir una fila del Excel sin salir de la pestaña.
+    await page.fill('#buscar', 'payslip');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-movs .entry').length === 1);
+    await page.locator('#lista-movs .entry .btn', { hasText: 'Editar' }).click();
+    await page.waitForSelector('#editor[open]');
+    assert.match(await page.locator('#ed-origen').innerText(), /fila 4/);
+    assert.equal(await page.inputValue('#ed-importe'), '3000');
+    await page.fill('#ed-importe', '3100');
+    await page.fill('#ed-concepto', 'Payslip febrero');
+    await shot(page, '08-editar');
+    await page.click('#ed-guardar');
+    await page.waitForFunction(() => !document.querySelector('#editor').open);
+    await page.fill('#buscar', 'payslip');
+    await page.waitForFunction(() => /Payslip febrero[\s\S]*3100,00\s€[\s\S]*corregido/.test(document.querySelector('#lista-movs').textContent));
+    assert.equal(await page.locator('#lista-movs .entry').count(), 1);
+    assert.equal(await page.locator('#tab-movimientos').getAttribute('aria-selected'), 'true');
+
+    // Borrar una fila del Excel, deshacer y volver a borrar.
+    await page.fill('#buscar', 'amazon');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-movs .entry').length === 1);
+    await page.locator('#lista-movs .entry .btn.danger').click();
+    await page.waitForFunction(() => /4 movimientos/.test(document.querySelector('#resumen').textContent));
+    await page.locator('#toast .btn', { hasText: 'Deshacer' }).click();
+    await page.waitForFunction(() => /5 movimientos/.test(document.querySelector('#resumen').textContent));
+    await page.locator('#lista-movs .entry .btn', { hasText: 'Editar' }).click();
+    await page.click('#ed-borrar');
+    await page.waitForFunction(() => /4 movimientos/.test(document.querySelector('#resumen').textContent));
+
+    // En Añadir quedan como cambios pendientes, con «Recuperar» para el borrado.
+    await page.click('#tab-anadir');
+    const recientes = await page.locator('#recientes').innerText();
+    assert.match(recientes, /Payslip febrero[\s\S]*corregido · pendiente/);
+    assert.match(recientes, /Amazon pedido[\s\S]*borrado del Excel · pendiente/);
+    assert.match(await page.locator('#pendientes').innerText(), /2 entradas sin exportar/);
+    await shot(page, '09-pendientes');
+
+    // El Excel exportado lleva la corrección y ya no tiene la fila borrada.
+    const files = await downloads(page, () => page.click('#exportar'), 2);
+    const xlsx = files.find((file) => file.name.endsWith('.xlsx'));
+    const rows = parseWorkbook(readFileSync(xlsx.path)).transactions;
+    assert.deepEqual(rows.map((tx) => tx.concept), ['Netto', 'Alquiler', 'Payslip febrero', 'Fakta']);
+    assert.equal(rows[2].amountEur, 3100);
+
+    // Volver al original del Excel.
+    await page.locator('#toast .btn', { hasText: 'Todavía no' }).click();
+    await page.locator('#recientes .entry', { hasText: 'Payslip febrero' }).locator('.btn', { hasText: 'Editar' }).click();
+    await page.click('#ed-restaurar');
+    await page.click('#tab-movimientos');
+    await page.fill('#buscar', 'payslip');
+    await page.waitForFunction(() => /Payslip[\s\S]*3000,00\s€[\s\S]*Excel/.test(document.querySelector('#lista-movs').textContent));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

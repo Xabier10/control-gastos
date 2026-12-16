@@ -9,6 +9,9 @@
 // - Al borrar una entrada se guarda su uid en `deleted` con la hora. Un borrado gana a cualquier
 //   versión anterior a él, así que también se propaga.
 // - Una entrada exportada que ya figura en el Excel base sobra: se quita y se marca como borrada.
+// - Editar o borrar una fila del Excel crea una entrada de la app con `replaces: { row, baseAt }`
+//   (fila del Registro y Excel base al que se refiere). Si es un borrado lleva además `voided`.
+//   Mientras ese Excel sea el base, la fila original se oculta y al exportar se vacía.
 import { normalizeConcept } from './categories.js';
 
 export const DATA_APP = 'control-gastos';
@@ -32,6 +35,28 @@ function stripId({ id, ...rest }) {
   return rest;
 }
 
+function replacesBase(tx, baseAt) {
+  return Boolean(tx.replaces) && tx.replaces.baseAt === baseAt;
+}
+
+/** Movimientos que se ven: el Excel sin las filas editadas o borradas en la app, más las entradas de la app. */
+export function visibleTransactions(all, info) {
+  const baseAt = info?.at ?? null;
+  const hidden = new Set();
+  for (const tx of all) if (tx.origin === 'app' && replacesBase(tx, baseAt)) hidden.add(tx.replaces.row);
+  return all.filter((tx) => (tx.origin === 'import' ? !hidden.has(tx.excelRow) : !tx.voided));
+}
+
+/** Qué escribir al exportar: las entradas de la app y las filas del Excel que hay que vaciar. */
+export function exportPlan(all, info) {
+  const baseAt = info?.at ?? null;
+  const apps = all.filter((tx) => tx.origin === 'app');
+  return {
+    entries: apps.filter((tx) => !tx.voided),
+    clearRows: apps.filter((tx) => replacesBase(tx, baseAt)).map((tx) => tx.replaces.row),
+  };
+}
+
 /**
  * uids de las entradas exportadas que ya están en las filas importadas del Excel.
  * Con `exportedBefore`, solo cuentan las exportadas antes de esa hora (antes no podían estar en ese Excel).
@@ -42,7 +67,7 @@ export function redundantApps(apps, imported, { exportedBefore = null } = {}) {
   const out = new Set();
   const sorted = [...apps].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
   for (const tx of sorted) {
-    if (!tx.exported) continue;
+    if (!tx.exported || tx.voided) continue;
     if (exportedBefore != null && !(tx.exportedAt && tx.exportedAt <= exportedBefore)) continue;
     const key = txKey(tx);
     const left = counts.get(key) || 0;
@@ -60,6 +85,8 @@ export function redundantApps(apps, imported, { exportedBefore = null } = {}) {
 export function reconcileReimport(txs, imported, now = Date.now()) {
   const apps = txs.filter((tx) => tx.origin === 'app');
   const redundant = redundantApps(apps, imported);
+  // Los borrados de filas se refieren al Excel anterior: con el nuevo ya no tienen sentido.
+  for (const tx of apps) if (tx.voided) redundant.add(tx.uid);
   const deleted = {};
   for (const uid of redundant) deleted[uid] = now;
   return {
@@ -121,7 +148,8 @@ export function mergeData(local, remote, now = Date.now()) {
   }
 
   const imported = base.txs.filter((tx) => tx.origin === 'import').map(stripId);
-  for (const uid of redundantApps([...merged.values()], imported, { exportedBefore: base.info?.at || 0 })) {
+  const stale = [...merged.values()].filter((tx) => tx.voided && !replacesBase(tx, base.info?.at ?? null)).map((tx) => tx.uid);
+  for (const uid of [...redundantApps([...merged.values()], imported, { exportedBefore: base.info?.at || 0 }), ...stale]) {
     merged.delete(uid);
     deleted[uid] = Math.max(now, deleted[uid] || 0);
   }

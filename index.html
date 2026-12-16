@@ -87,7 +87,6 @@
             <select id="categoria" name="categoria"></select>
           </label>
           <div class="row-actions">
-            <button id="cancelar" class="btn hidden" type="button">Cancelar</button>
             <button id="guardar" class="btn primary" type="submit">Guardar</button>
           </div>
         </form>
@@ -97,7 +96,7 @@
           <div id="mes-presupuestos" class="stack"></div>
         </section>
         <section class="card">
-          <h2>Movimientos nuevos</h2>
+          <h2>Cambios hechos en la app</h2>
           <p id="pendientes" class="badge"></p>
           <div id="recientes"></div>
         </section>
@@ -251,6 +250,41 @@
     <button id="tab-meses" type="button" aria-selected="false">Meses</button>
     <button id="tab-graficos" type="button" aria-selected="false">Gráficos</button>
   </nav>
+  <dialog id="editor" class="sheet" aria-labelledby="ed-titulo">
+    <form id="ed-form" class="stack">
+      <h2 id="ed-titulo">Editar movimiento</h2>
+      <p id="ed-origen" class="muted small"></p>
+      <p id="ed-error" class="alert hidden" role="alert"></p>
+      <label>Fecha
+        <input id="ed-fecha" type="date" required>
+      </label>
+      <label>Concepto
+        <input id="ed-concepto" type="text" list="conceptos" autocomplete="off" required>
+      </label>
+      <div>
+        <span class="field-label">Moneda</span>
+        <div class="seg" role="group" aria-label="Moneda">
+          <button id="ed-dkk" type="button" aria-pressed="true">DKK</button>
+          <button id="ed-eur" type="button" aria-pressed="false">€</button>
+        </div>
+      </div>
+      <label>Importe
+        <input id="ed-importe" type="text" inputmode="decimal" required>
+      </label>
+      <p id="ed-preview" class="muted small"></p>
+      <label>Categoría
+        <select id="ed-categoria"></select>
+      </label>
+      <div class="row-actions">
+        <button id="ed-cancelar" class="btn" type="button">Cancelar</button>
+        <button id="ed-guardar" class="btn primary" type="submit">Guardar</button>
+      </div>
+      <div class="row-actions">
+        <button id="ed-borrar" class="btn danger" type="button">Borrar</button>
+        <button id="ed-restaurar" class="btn hidden" type="button">Volver al original del Excel</button>
+      </div>
+    </form>
+  </dialog>
   <div id="toast" class="toast hidden" role="status" aria-live="polite">
     <span id="toast-texto"></span>
     <div id="toast-acciones" class="toast-actions"></div>
