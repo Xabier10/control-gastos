@@ -143,6 +143,10 @@ test('la PWA funciona de principio a fin', { timeout: 120000, skip: !chromium &&
     await page.click('#tab-semanas');
     await page.selectOption('#anio-semanas', '2025');
     await page.waitForSelector('#lista-semanas .week.quiet');
+    const marzo = page.locator('#lista-semanas .week', { hasText: 'Semana 11' });
+    await marzo.locator('summary').click();
+    assert.match(await marzo.locator('.week-movs').innerText(), /Fakta[\s\S]*74,33 kr/);
+    await shot(page, '02b-semana');
     assert.match(await page.locator('#resumen-semanas').innerText(), /Media semanal \(51 sem\.\)/);
     await page.click('#tab-meses');
     await page.selectOption('#anio-meses', '2025');

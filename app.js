@@ -561,7 +561,7 @@ function renderWeeks() {
     card.append(header, nums);
     if (week.items.length) {
       const details = document.createElement('details');
-      details.appendChild(el('summary', null, 'Ver detalle'));
+      details.appendChild(el('summary', null, `Ver categorías y ${pendientesMov(week.items.length)}`));
       const ul = el('ul', 'cats');
       for (const cat of expenseCategories()) {
         const value = sum.byCat[cat.id] || 0;
@@ -571,7 +571,10 @@ function renderWeeks() {
         ul.appendChild(li);
       }
       if (!ul.childElementCount) ul.appendChild(el('li', null, 'Sin gasto'));
-      details.append(ul, button(`Ver ${pendientesMov(week.items.length)}`, '', () => openMovements({ from: week.monday, to: week.sunday })));
+      const movs = el('div', 'week-movs');
+      const ordered = [...week.items].sort((x, y) => y.date.localeCompare(x.date) || (y.createdAt || 0) - (x.createdAt || 0));
+      for (const tx of ordered) movs.appendChild(entryRow(tx));
+      details.append(ul, el('h3', 'sub', 'Movimientos'), movs);
       card.appendChild(details);
     } else card.appendChild(el('p', 'muted small', 'Sin movimientos.'));
     list.appendChild(card);

@@ -255,7 +255,8 @@ label.inline span { margin: 0; color: var(--text); font-size: 0.95rem; }
 label.inline input { text-align: right; }
 
 .week.quiet { opacity: 0.65; }
-.week details .btn { margin-top: 8px; width: 100%; }
+.sub { margin: 12px 0 2px; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.week-movs .entry { font-size: 0.92rem; }
 tr.clickable { cursor: pointer; }
 tr.clickable:active td, tr.clickable:focus-visible td { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 
