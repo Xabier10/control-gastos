@@ -419,7 +419,8 @@ function pendientes(n) {
 }
 
 function renderRecent() {
-  const apps = allTxs.filter((tx) => tx.origin === 'app').sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)).slice(0, 40);
+  const apps = allTxs.filter((tx) => tx.origin === 'app')
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40);
   const pending = pendingInfo(allTxs);
   const badge = $('pendientes');
   badge.classList.toggle('alert-soft', pending.count > 0 && pending.oldestDays >= PENDING_WARN_DAYS);

@@ -707,47 +707,116 @@ function serialize(editor, clones) {
   return xml;
 }
 
-/** Vacía una fila de datos (fecha, concepto, importes y banderas manuales); las fórmulas se quedan. */
-function clearRow(editor, row) {
-  if (row < 2 || !editor.text(row)) return;
+/** Quita de un texto de fila los datos (fecha, concepto, importes y banderas manuales); las fórmulas se quedan. */
+function blankRow(editor, row) {
   for (const col of ['B', 'E', 'G']) editor.removeCell(row, col);
   const h = extractCell(editor.text(row), 'H', row);
-  if (h) {
-    if (formulaOf(h)?.attrs.includes('t="shared"')) editor.detachShared('H', row);
-    editor.removeCell(row, 'H');
-  }
+  if (h && !formulaOf(h)) editor.removeCell(row, 'H');
   for (const col of FLAG_ORDER) {
     const cell = extractCell(editor.text(row), col, row);
     if (cell && !formulaOf(cell) && Number(valueOf(cell))) editor.setNumber(row, col, 0, '8');
   }
 }
 
+/** Texto de la fila con sus fórmulas compartidas convertidas en fórmulas propias, ya en la fila `toRow`. */
+function rebuildRow(text, toRow, masters) {
+  const open = text.match(/^<row r="\d+"([^>]*)>/);
+  if (!open) throw new Error('Fila ilegible');
+  let body = '';
+  for (const span of cellSpans(text)) body += retargetCell(span, toRow, masters);
+  return `<row r="${toRow}"${open[1]}>${body}</row>`;
+}
+
+/** Fila vacía con las fórmulas de la fila plantilla (la última del libro). */
+function emptyTemplateRow(editor, row) {
+  editor.set(row, cloneTemplate(editor, row));
+  blankRow(editor, row);
+}
+
+function dateOfRow(rowXml, row) {
+  const serial = valueOf(extractCell(rowXml, 'B', row));
+  return serial == null ? null : serialToDate(Number(serial));
+}
+
+/**
+ * Coloca las entradas en orden cronológico. Cada una va justo después del último movimiento con
+ * fecha igual o anterior; si ahí no hay una fila libre, bajan una fila los movimientos siguientes
+ * hasta el próximo hueco (o se añade una fila al final). Las filas de `clearRows` se vacían en su sitio.
+ */
 function fillSheet(xml, entries, clearRows = []) {
   if (!entries.length && !clearRows.length) return { xml, lastRow: null };
   const editor = new SheetEditor(xml);
-  for (const row of [...new Set(clearRows)].sort((a, b) => a - b)) clearRow(editor, row);
-  const free = [];
+  const cleared = new Set(clearRows);
+  const slots = [];
+  let lastDate = '';
   for (const info of editor.rowList) {
     if (info.row < 2) continue;
-    if (!hasConcept(editor.text(info.row), info.row)) free.push(info.row);
+    if (!cleared.has(info.row) && hasConcept(info.text, info.row)) {
+      lastDate = dateOfRow(info.text, info.row) || lastDate;
+      slots.push({ row: info.row, item: { kind: 'orig', row: info.row, date: lastDate } });
+    } else slots.push({ row: info.row, item: null });
   }
-  const sorted = [...entries].sort((a, b) => {
-    const byDate = String(a.date).localeCompare(String(b.date));
-    if (byDate) return byDate;
-    return (a.createdAt || 0) - (b.createdAt || 0) || (a.id || 0) - (b.id || 0);
-  });
-  const clones = [];
-  sorted.forEach((entry, index) => {
-    let row;
-    if (index < free.length) row = free[index];
-    else {
-      row = editor.originalMax + 1 + (index - free.length);
-      editor.set(row, cloneTemplate(editor, row));
-      clones.push(row);
+  const sorted = [...entries].sort((a, b) => String(a.date).localeCompare(String(b.date))
+    || (a.createdAt || 0) - (b.createdAt || 0) || (a.id || 0) - (b.id || 0));
+  for (const entry of sorted) {
+    const date = String(entry.date);
+    let k = -1;
+    for (let i = slots.length - 1; i >= 0; i--) {
+      if (slots[i].item && slots[i].item.date <= date) {
+        k = i + 1;
+        break;
+      }
     }
-    fillEntry(editor, row, entry);
+    if (k < 0) {
+      k = slots.findIndex((slot) => slot.item);
+      if (k < 0) k = 0;
+      else if (k > 0 && !slots[k - 1].item) k -= 1;
+    }
+    let free = slots.findIndex((slot, i) => i >= k && !slot.item);
+    if (free < 0) {
+      const lastRow = slots.length ? slots[slots.length - 1].row : 1;
+      slots.push({ row: Math.max(lastRow, editor.originalMax) + 1, item: null, clone: true });
+      free = slots.length - 1;
+    }
+    for (let i = free; i > k; i--) slots[i].item = slots[i - 1].item;
+    slots[k].item = { kind: 'new', entry, date };
+  }
+
+  // Qué filas cambian: las que reciben otra cosa o se vacían. Las libres que reciben una entrada se rellenan en su sitio.
+  const originallyData = (row) => cleared.has(row) || (editor.rowMap.has(row) && hasConcept(editor.rowMap.get(row).text, row));
+  const plan = slots.map((slot) => {
+    const { row, item } = slot;
+    if (slot.clone) return { row, action: item.kind === 'orig' ? 'move' : 'new', item };
+    if (item?.kind === 'orig') return { row, action: item.row === row ? 'keep' : 'move', item };
+    if (item?.kind === 'new') return { row, action: originallyData(row) ? 'new' : 'fill', item };
+    return { row, action: originallyData(row) ? 'empty' : 'keep' };
   });
-  const lastRow = sorted.length ? (sorted.length <= free.length ? free[sorted.length - 1] : clones[clones.length - 1]) : null;
+  const rebuilt = new Set(plan.filter((step) => ['move', 'new', 'empty'].includes(step.action) && editor.rowMap.has(step.row)).map((step) => step.row));
+  const moved = new Set(plan.filter((step) => step.action === 'move').map((step) => step.item.row));
+  // Copia de las filas que se mueven, antes de tocar nada.
+  const snapshot = new Map();
+  for (const row of moved) snapshot.set(row, rebuildRow(editor.text(row), row, editor.originalMasters));
+  // Las filas que se reescriben dejan sus grupos de fórmulas compartidas sin romper los de las demás.
+  for (const row of [...rebuilt].sort((a, b) => a - b)) {
+    for (const span of cellSpans(editor.text(row))) {
+      const formula = formulaOf(span);
+      if (formula?.attrs.includes('t="shared"')) editor.detachShared(span.col, row);
+    }
+    editor.set(row, rebuildRow(editor.rowMap.get(row).text, row, editor.originalMasters));
+  }
+  const clones = [];
+  for (const step of plan) {
+    if (step.action === 'keep') continue;
+    if (!editor.rowMap.has(step.row)) clones.push(step.row);
+    if (step.action === 'move') editor.set(step.row, rebuildRow(snapshot.get(step.item.row), step.row, editor.originalMasters));
+    else if (step.action === 'empty') emptyTemplateRow(editor, step.row);
+    else if (step.action === 'new') {
+      emptyTemplateRow(editor, step.row);
+      fillEntry(editor, step.row, step.item.entry);
+    } else if (step.action === 'fill') fillEntry(editor, step.row, step.item.entry);
+  }
+  const used = plan.filter((step) => step.item);
+  const lastRow = used.length ? used[used.length - 1].row : null;
   return { xml: serialize(editor, clones), lastRow };
 }
 
