@@ -26,8 +26,14 @@
     </div>
     <div class="top-actions">
       <button id="exportar" class="btn primary hidden" type="button">Exportar</button>
+      <button id="ajustes" class="btn icon hidden" type="button" aria-label="Ajustes" aria-pressed="false">⚙︎</button>
     </div>
   </header>
+
+  <div id="actualizar" class="update hidden" role="status">
+    <span>Hay una versión nueva de la app.</span>
+    <button id="actualizar-btn" class="btn primary" type="button">Actualizar</button>
+  </div>
 
   <main>
     <section id="vacio" class="empty">
@@ -44,6 +50,12 @@
       <p id="error" class="alert hidden" role="alert"></p>
 
       <section id="panel-anadir" class="stack">
+        <section id="fijos" class="card stack hidden" aria-labelledby="fijos-titulo">
+          <h2 id="fijos-titulo">Gastos fijos de este mes</h2>
+          <div id="fijos-lista" class="stack"></div>
+          <button id="fijos-todos" class="btn primary" type="button">Apuntar todos</button>
+        </section>
+        <div id="frecuentes" class="chips" aria-label="Conceptos frecuentes"></div>
         <form id="form" class="card stack">
           <label>Fecha
             <input id="fecha" name="fecha" type="date" required>
@@ -71,14 +83,95 @@
             <button id="guardar" class="btn primary" type="submit">Guardar</button>
           </div>
         </form>
+        <section id="este-mes" class="card stack" aria-labelledby="mes-titulo">
+          <h2 id="mes-titulo">Este mes</h2>
+          <div id="mes-resumen" class="summary"></div>
+          <div id="mes-presupuestos" class="stack"></div>
+        </section>
         <section class="card">
           <h2>Movimientos nuevos</h2>
           <p id="pendientes" class="badge"></p>
           <div id="recientes"></div>
         </section>
-        <label class="btn file-btn">Volver a importar
-          <input id="reimportar" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
-        </label>
+      </section>
+
+      <section id="panel-movimientos" class="stack hidden">
+        <form id="filtros" class="card stack" role="search">
+          <label>Buscar concepto
+            <input id="buscar" type="search" autocomplete="off" placeholder="Netto, alquiler…">
+          </label>
+          <label>Categoría
+            <select id="filtro-categoria"></select>
+          </label>
+          <div class="two">
+            <label>Desde
+              <input id="filtro-desde" type="date">
+            </label>
+            <label>Hasta
+              <input id="filtro-hasta" type="date">
+            </label>
+          </div>
+          <button id="filtro-limpiar" class="btn" type="button">Quitar filtros</button>
+        </form>
+        <div id="resumen-movs" class="summary"></div>
+        <section class="card">
+          <div id="lista-movs"></div>
+          <button id="movs-mas" class="btn hidden" type="button">Mostrar más</button>
+        </section>
+      </section>
+
+      <section id="panel-ajustes" class="stack hidden">
+        <section class="card stack">
+          <h2>Copia de seguridad</h2>
+          <p id="almacen" class="muted"></p>
+          <p id="ultima-copia" class="muted"></p>
+          <button id="copia" class="btn primary" type="button">Crear copia de seguridad</button>
+          <label class="btn file-btn">Restaurar copia
+            <input id="restaurar" type="file" accept=".json,application/json">
+          </label>
+          <p class="muted small">La copia es un archivo .json con todos los movimientos, los ajustes y el Excel original. Guárdalo en iCloud Drive.</p>
+        </section>
+        <section class="card stack">
+          <h2>Presupuesto mensual</h2>
+          <p class="muted small">En euros. Deja vacío para no seguir esa categoría.</p>
+          <form id="presupuestos" class="stack"></form>
+        </section>
+        <section class="card stack">
+          <h2>Gastos fijos</h2>
+          <p class="muted small">Cada mes, a partir del día indicado, la app te propone apuntarlos.</p>
+          <div id="fijos-plantillas" class="stack"></div>
+          <form id="form-fijo" class="stack">
+            <label>Concepto
+              <input id="fijo-concepto" type="text" list="conceptos" autocomplete="off" required>
+            </label>
+            <div class="two">
+              <label>Importe
+                <input id="fijo-importe" type="text" inputmode="decimal" placeholder="0,00" required>
+              </label>
+              <label>Moneda
+                <select id="fijo-moneda"><option value="DKK">DKK</option><option value="EUR">€</option></select>
+              </label>
+            </div>
+            <div class="two">
+              <label>Categoría
+                <select id="fijo-categoria"></select>
+              </label>
+              <label>Día del mes
+                <input id="fijo-dia" type="number" inputmode="numeric" min="1" max="31" value="1" required>
+              </label>
+            </div>
+            <button class="btn" type="submit">Añadir gasto fijo</button>
+          </form>
+        </section>
+        <section class="card stack">
+          <h2>Excel</h2>
+          <p id="excel-info" class="muted"></p>
+          <p class="muted small">El DKK se pasa a euros dividiendo entre 7,433, igual que la fórmula del Excel.</p>
+          <label class="btn file-btn">Volver a importar
+            <input id="reimportar" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+          </label>
+          <p class="muted small">Sustituye los movimientos por los del Excel. Las entradas que aún no hayas exportado se conservan.</p>
+        </section>
       </section>
 
       <section id="panel-semanas" class="stack hidden">
@@ -106,7 +199,7 @@
       <section id="panel-graficos" class="stack hidden">
         <article class="card stack">
           <h2>Gasto e ingresos</h2>
-          <p class="muted">Últimos 24 meses. Barras de gasto e ingresos y línea de neto.</p>
+          <p class="muted">Últimos 24 meses. Toca un mes para ver sus cifras.</p>
           <div class="legend">
             <span><i class="swatch" style="background:var(--bar-expense)"></i>Gasto</span>
             <span><i class="swatch" style="background:var(--bar-income)"></i>Ingresos</span>
@@ -127,7 +220,7 @@
         </article>
         <article class="card stack">
           <h2>Gasto semanal</h2>
-          <p class="muted">Últimas 26 semanas, con la media.</p>
+          <p class="muted">Últimas 26 semanas, con la media. Toca una barra para ver la semana.</p>
           <div id="chart-semanal"></div>
         </article>
       </section>
@@ -136,10 +229,15 @@
 
   <nav id="tabs" class="tabbar hidden" aria-label="Secciones">
     <button id="tab-anadir" type="button" aria-selected="true">Añadir</button>
+    <button id="tab-movimientos" type="button" aria-selected="false">Movimientos</button>
     <button id="tab-semanas" type="button" aria-selected="false">Semanas</button>
     <button id="tab-meses" type="button" aria-selected="false">Meses</button>
     <button id="tab-graficos" type="button" aria-selected="false">Gráficos</button>
   </nav>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toast-texto"></span>
+    <div id="toast-acciones" class="toast-actions"></div>
+  </div>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

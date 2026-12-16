@@ -1,6 +1,8 @@
 {
+  "id": "./",
   "name": "Control de Gastos",
   "short_name": "Gastos",
+  "description": "Gastos e ingresos en el iPhone, sin servidor, con exportación al Excel de Registro.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -19,6 +21,26 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Añadir gasto",
+      "short_name": "Añadir",
+      "url": "./?accion=anadir",
+      "icons": [{ "src": "./icon-180.png", "sizes": "180x180", "type": "image/png" }]
+    },
+    {
+      "name": "Buscar movimientos",
+      "short_name": "Movimientos",
+      "url": "./?accion=movimientos",
+      "icons": [{ "src": "./icon-180.png", "sizes": "180x180", "type": "image/png" }]
     }
   ]
 }
