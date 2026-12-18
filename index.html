@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0f766e" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e1514" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -25,6 +25,7 @@
       </div>
     </div>
     <div class="top-actions">
+      <button id="rapido-btn" class="btn icon hidden" type="button" aria-label="Gasto rápido" title="Gasto rápido">⚡</button>
       <button id="exportar" class="btn primary hidden" type="button">Exportar</button>
       <label id="sincronizar" class="btn icon file-btn hidden" title="Sincronizar con el archivo de iCloud Drive">
         <span aria-hidden="true">⇅</span><span class="sr-only">Sincronizar</span>
@@ -136,6 +137,14 @@
           <label class="btn file-btn">Sincronizar con el archivo
             <input id="sync-ajustes" type="file" accept=".json,application/json">
           </label>
+        </section>
+        <section class="card stack">
+          <h2>Gasto rápido</h2>
+          <label class="check">
+            <input id="rapido-inicio" type="checkbox">
+            <span>Abrir la app con el gasto rápido</span>
+          </label>
+          <p class="muted small">Al abrir la app (o al volver a ella tras 10 minutos) aparece directamente la ventana para apuntar importe y concepto. También está en el botón ⚡.</p>
         </section>
         <section class="card stack">
           <h2>Copia de seguridad</h2>
@@ -250,6 +259,41 @@
     <button id="tab-meses" type="button" aria-selected="false">Meses</button>
     <button id="tab-graficos" type="button" aria-selected="false">Gráficos</button>
   </nav>
+  <dialog id="rapido" class="sheet quick" aria-labelledby="rp-titulo">
+    <form id="rp-form" class="stack">
+      <h2 id="rp-titulo">Gasto rápido</h2>
+      <p id="rp-error" class="alert hidden" role="alert"></p>
+      <div class="quick-amount">
+        <label>Importe
+          <input id="rp-importe" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" required>
+        </label>
+        <div class="seg" role="group" aria-label="Moneda">
+          <button id="rp-dkk" type="button" aria-pressed="true">DKK</button>
+          <button id="rp-eur" type="button" aria-pressed="false">€</button>
+        </div>
+      </div>
+      <label>Concepto
+        <input id="rp-concepto" type="text" list="conceptos" autocomplete="off" required>
+      </label>
+      <div id="rp-frecuentes" class="chips" aria-label="Conceptos frecuentes"></div>
+      <p id="rp-info" class="muted small"></p>
+      <details id="rp-mas">
+        <summary>Cambiar fecha o categoría</summary>
+        <div class="stack">
+          <label>Fecha
+            <input id="rp-fecha" type="date" required>
+          </label>
+          <label>Categoría
+            <select id="rp-categoria"></select>
+          </label>
+        </div>
+      </details>
+      <div class="row-actions">
+        <button id="rp-cerrar" class="btn" type="button">Cerrar</button>
+        <button id="rp-guardar" class="btn primary" type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="editor" class="sheet" aria-labelledby="ed-titulo">
     <form id="ed-form" class="stack">
       <h2 id="ed-titulo">Editar movimiento</h2>

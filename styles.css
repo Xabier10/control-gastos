@@ -42,6 +42,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
+/* Sin zoom con doble toque; el pellizco se bloquea en app.js. */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   min-height: 100vh;
   background: var(--bg);
@@ -331,3 +333,12 @@ dialog.sheet {
 }
 dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.45); }
 .entry.voided strong { text-decoration: line-through; opacity: 0.7; }
+
+.quick-amount { display: grid; grid-template-columns: 1fr 7.5rem; gap: 10px; align-items: end; }
+.quick-amount .seg { gap: 4px; }
+.quick-amount .seg button { padding: 0 6px; }
+#rp-importe { font-size: 1.6rem; font-weight: 600; min-height: 52px; }
+dialog.quick { margin-top: calc(12px + env(safe-area-inset-top)); }
+label.check { display: flex; align-items: center; gap: 10px; }
+label.check input { width: 22px; height: 22px; min-height: 0; }
+label.check span { margin: 0; color: var(--text); font-size: 1rem; }

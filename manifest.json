@@ -31,6 +31,12 @@
   ],
   "shortcuts": [
     {
+      "name": "Gasto rápido",
+      "short_name": "Rápido",
+      "url": "./?accion=rapido",
+      "icons": [{ "src": "./icon-180.png", "sizes": "180x180", "type": "image/png" }]
+    },
+    {
       "name": "Añadir gasto",
       "short_name": "Añadir",
       "url": "./?accion=anadir",

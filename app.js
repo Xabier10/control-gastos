@@ -22,7 +22,8 @@ const COLORS = {
 };
 const TABS = ['anadir', 'movimientos', 'semanas', 'meses', 'graficos'];
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const LOCAL_SETTINGS = ['lastBackupAt', 'syncedAt'];
+const LOCAL_SETTINGS = ['lastBackupAt', 'syncedAt', 'quickOnLaunch'];
+const QUICK_RESUME_MS = 10 * 60 * 1000;
 const MOV_PAGE = 100;
 const BACKUP_WARN_DAYS = 30;
 const PENDING_WARN_DAYS = 7;
@@ -49,6 +50,10 @@ let currency = 'DKK';
 let manual = false;
 let autoAmount = false;
 let editing = null;
+let quickCurrency = 'DKK';
+let quickManualCategory = false;
+let quickAutoAmount = false;
+let hiddenAt = null;
 let editCurrency = 'DKK';
 let suppress = false;
 let tab = 'anadir';
@@ -833,6 +838,7 @@ function renderSettings() {
   const old = !last || Date.now() - last > BACKUP_WARN_DAYS * 86400000;
   $('ultima-copia').textContent = last ? `Última copia: ${daysAgo(last)}.` : 'Todavía no has hecho ninguna copia.';
   $('ultima-copia').className = old ? 'warn' : 'muted';
+  $('rapido-inicio').checked = quickEnabled();
   const synced = settings.syncedAt;
   $('sync-info').textContent = synced ? `Última vez: ${daysAgo(synced)}.` : 'Aún no has sincronizado este dispositivo.';
   $('excel-info').textContent = info ? `${info.name || 'Excel'} · importado ${daysAgo(info.at)} · ${entero.format(info.count || 0)} movimientos` : '';
@@ -944,6 +950,7 @@ function renderShell() {
   $('tabs').classList.toggle('hidden', !ready);
   $('exportar').classList.toggle('hidden', !ready);
   $('ajustes').classList.toggle('hidden', !ready);
+  $('rapido-btn').classList.toggle('hidden', !ready);
   $('sincronizar').classList.toggle('hidden', !ready);
   $('resumen').textContent = ready ? `${entero.format(txs.length)} movimientos` : 'En este iPhone';
   if (!ready) return;
@@ -1026,23 +1033,124 @@ async function onSubmit(event) {
     showError('Revisa la fecha, el concepto y un importe distinto de cero.');
     return;
   }
+  await addExpense({ date, concept, amountInput, currency, category });
+  resetForm();
+}
+
+/** Guarda un movimiento nuevo y avisa con «Deshacer». */
+async function addExpense({ date, concept, amountInput, currency: cur, category }) {
+  const now = Date.now();
   const row = {
     date,
     concept,
     amountInput,
-    currency,
-    amountEur: round4(currency === 'DKK' ? amountInput / DKK_PER_EUR : amountInput),
+    currency: cur,
+    amountEur: round4(cur === 'DKK' ? amountInput / DKK_PER_EUR : amountInput),
     category,
     origin: 'app',
     uid: newUid(),
     exported: false,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
   };
-  await saveTransaction(db, row);
-  resetForm();
+  const id = await saveTransaction(db, row);
   await refresh();
-  toast(`Guardado: ${concept} · ${money(row.amountEur)}`, [], 2500);
+  toast(`Guardado: ${concept} · ${money(row.amountEur)}`, [{
+    label: 'Deshacer',
+    onClick: async () => {
+      await deleteTransaction(db, id);
+      await setDeleted(db, row.uid, Date.now());
+      await refresh();
+    },
+  }], 5000);
+}
+
+// ---------- gasto rápido ----------
+
+function quickEnabled() {
+  return settings.quickOnLaunch !== false;
+}
+
+function setQuickCurrency(next) {
+  quickCurrency = next;
+  $('rp-dkk').setAttribute('aria-pressed', String(next === 'DKK'));
+  $('rp-eur').setAttribute('aria-pressed', String(next === 'EUR'));
+  updateQuickInfo();
+}
+
+function updateQuickInfo() {
+  const concept = $('rp-concepto').value;
+  if (!quickManualCategory) $('rp-categoria').value = suggestCategory(concept, index);
+  const amount = parseAmount($('rp-importe').value);
+  const cat = categoryById($('rp-categoria').value);
+  const date = $('rp-fecha').value;
+  const parts = [cat?.name || ''];
+  parts.push(date === todayISO() ? 'hoy' : shortDate(date || todayISO()));
+  if (Number.isFinite(amount) && quickCurrency === 'DKK') parts.push(`≈ ${money(amount / DKK_PER_EUR)}`);
+  if (quickAutoAmount) parts.push('último importe');
+  $('rp-info').textContent = parts.filter(Boolean).join(' · ');
+}
+
+function quickConceptChanged() {
+  quickManualCategory = false;
+  if (!$('rp-importe').value || quickAutoAmount) {
+    const last = lastAmountFor(txs, $('rp-concepto').value);
+    if (last) {
+      $('rp-importe').value = inputAmountFor(last.amountInput);
+      setQuickCurrency(last.currency);
+      quickAutoAmount = true;
+    } else if (quickAutoAmount) {
+      $('rp-importe').value = '';
+      quickAutoAmount = false;
+    }
+  }
+  updateQuickInfo();
+}
+
+function inputAmountFor(value) {
+  return num.format(value).replace(/\./g, '');
+}
+
+function openQuick() {
+  if (!(xlsx && txs.length) || $('rapido').open || $('editor').open) return;
+  $('rp-form').reset();
+  $('rp-error').classList.add('hidden');
+  $('rp-mas').open = false;
+  $('rp-fecha').value = todayISO();
+  quickManualCategory = false;
+  quickAutoAmount = false;
+  setQuickCurrency('DKK');
+  const chips = $('rp-frecuentes');
+  chips.replaceChildren();
+  for (const concept of frequentConcepts(txs, { limit: 6 })) {
+    const chip = el('button', 'chip', concept);
+    chip.type = 'button';
+    chip.addEventListener('click', () => {
+      $('rp-concepto').value = concept;
+      quickConceptChanged();
+      if (!$('rp-importe').value) $('rp-importe').focus();
+    });
+    chips.appendChild(chip);
+  }
+  updateQuickInfo();
+  $('rapido').showModal();
+  $('rp-importe').focus();
+}
+
+async function saveQuick(event) {
+  event.preventDefault();
+  const concept = $('rp-concepto').value.trim().replace(/\s+/g, ' ');
+  const amountInput = parseAmount($('rp-importe').value);
+  const date = $('rp-fecha').value || todayISO();
+  if (!concept || !Number.isFinite(amountInput) || amountInput === 0) {
+    $('rp-error').textContent = 'Escribe un importe distinto de cero y un concepto.';
+    $('rp-error').classList.remove('hidden');
+    return;
+  }
+  updateQuickInfo();
+  const category = $('rp-categoria').value;
+  $('rapido').close();
+  await addExpense({ date, concept, amountInput, currency: quickCurrency, category });
 }
 
 async function exportFile() {
@@ -1164,16 +1272,30 @@ function registerServiceWorker() {
 function handleLaunchAction() {
   const params = new URLSearchParams(location.search);
   const action = params.get('accion');
-  if (!action) return;
+  if (!action) {
+    if (quickEnabled()) openQuick();
+    return;
+  }
   history.replaceState(null, '', location.pathname);
   if (!(xlsx && txs.length)) return;
   if (action === 'anadir') {
     showTab('anadir');
     $('concepto').focus();
   } else if (action === 'movimientos') showTab('movimientos');
+  else if (action === 'rapido') openQuick();
+}
+
+/** Safari en iOS ignora user-scalable=no: se bloquea también el pellizco (el doble toque lo quita touch-action en CSS). */
+function preventZoom() {
+  const stop = (event) => event.preventDefault();
+  for (const name of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(name, stop, { passive: false });
+  document.addEventListener('touchmove', (event) => {
+    if (event.touches.length > 1 || (event.scale != null && event.scale !== 1)) event.preventDefault();
+  }, { passive: false });
 }
 
 function bind() {
+  preventZoom();
   fillCategorySelect($('categoria'));
   fillCategorySelect($('filtro-categoria'), { all: true });
   fillCategorySelect($('fijo-categoria'));
@@ -1192,6 +1314,29 @@ function bind() {
   $('moneda-eur').addEventListener('click', () => setCurrency('EUR'));
   $('form').addEventListener('submit', onSubmit);
   fillCategorySelect($('ed-categoria'));
+  fillCategorySelect($('rp-categoria'));
+  $('rapido-btn').addEventListener('click', openQuick);
+  $('rp-form').addEventListener('submit', saveQuick);
+  $('rp-cerrar').addEventListener('click', () => $('rapido').close());
+  $('rp-dkk').addEventListener('click', () => setQuickCurrency('DKK'));
+  $('rp-eur').addEventListener('click', () => setQuickCurrency('EUR'));
+  $('rp-importe').addEventListener('input', () => {
+    quickAutoAmount = false;
+    updateQuickInfo();
+  });
+  $('rp-concepto').addEventListener('input', quickConceptChanged);
+  $('rp-categoria').addEventListener('change', () => {
+    quickManualCategory = true;
+    updateQuickInfo();
+  });
+  $('rp-fecha').addEventListener('change', updateQuickInfo);
+  $('rapido-inicio').addEventListener('change', async (event) => {
+    await updateSettings({ quickOnLaunch: event.target.checked });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt >= QUICK_RESUME_MS && quickEnabled()) openQuick();
+  });
   $('ed-dkk').addEventListener('click', () => setEditCurrency('DKK'));
   $('ed-eur').addEventListener('click', () => setEditCurrency('EUR'));
   $('ed-importe').addEventListener('input', updateEditPreview);
