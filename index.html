@@ -221,6 +221,15 @@
         </div>
       </section>
 
+      <section id="panel-anios" class="stack hidden">
+        <div id="resumen-anios" class="summary"></div>
+        <div class="card table-wrap">
+          <table id="tabla-anios"></table>
+        </div>
+        <p class="muted small">Las medias cuentan solo los meses con datos (en el año en curso, hasta el mes actual), así que los años incompletos se comparan en igualdad. Toca un año para ver sus movimientos.</p>
+        <p id="nota-anios" class="muted small hidden">* El año en curso se compara con el mismo periodo del año anterior.</p>
+      </section>
+
       <section id="panel-graficos" class="stack hidden">
         <article class="card stack">
           <h2>Gasto e ingresos</h2>
@@ -254,9 +263,10 @@
 
   <nav id="tabs" class="tabbar hidden" aria-label="Secciones">
     <button id="tab-anadir" type="button" aria-selected="true">Añadir</button>
-    <button id="tab-movimientos" type="button" aria-selected="false">Movimientos</button>
+    <button id="tab-movimientos" type="button" aria-selected="false" aria-label="Movimientos"><span class="long" aria-hidden="true">Movimientos</span><span class="short" aria-hidden="true">Movs.</span></button>
     <button id="tab-semanas" type="button" aria-selected="false">Semanas</button>
     <button id="tab-meses" type="button" aria-selected="false">Meses</button>
+    <button id="tab-anios" type="button" aria-selected="false">Años</button>
     <button id="tab-graficos" type="button" aria-selected="false">Gráficos</button>
   </nav>
   <dialog id="rapido" class="sheet quick" aria-labelledby="rp-titulo">
