@@ -1285,7 +1285,17 @@ function handleLaunchAction() {
   else if (action === 'rapido') openQuick();
 }
 
+/** Safari en iOS ignora user-scalable=no: se bloquea también el pellizco (el doble toque lo quita touch-action en CSS). */
+function preventZoom() {
+  const stop = (event) => event.preventDefault();
+  for (const name of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(name, stop, { passive: false });
+  document.addEventListener('touchmove', (event) => {
+    if (event.touches.length > 1 || (event.scale != null && event.scale !== 1)) event.preventDefault();
+  }, { passive: false });
+}
+
 function bind() {
+  preventZoom();
   fillCategorySelect($('categoria'));
   fillCategorySelect($('filtro-categoria'), { all: true });
   fillCategorySelect($('fijo-categoria'));

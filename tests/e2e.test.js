@@ -263,6 +263,7 @@ test('la PWA funciona de principio a fin', { timeout: 120000, skip: !chromium &&
       return { manifest, active: Boolean(ready.active) };
     });
     assert.equal(meta.active, true);
+    assert.match(await page.getAttribute('meta[name="viewport"]', 'content'), /maximum-scale=1, user-scalable=no/);
     assert.equal(meta.manifest.shortcuts.length, 3);
     assert.ok(meta.manifest.icons.some((icon) => icon.purpose === 'maskable'));
 
