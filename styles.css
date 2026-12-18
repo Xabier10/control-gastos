@@ -73,12 +73,15 @@ h1, h2, p { margin: 0; }
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand img { width: 36px; height: 36px; border-radius: 10px; }
-.brand h1 { font-size: 1.05rem; letter-spacing: -0.02em; white-space: nowrap; }
-.brand p { font-size: 0.8rem; white-space: nowrap; }
+.brand { flex: 1 1 auto; overflow: hidden; }
+.brand img { flex: none; }
+.brand h1 { font-size: 1.05rem; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand p { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand > div { min-width: 0; }
+.top-actions { flex: none; }
 
 /* Pantallas estrechas: cabecera en una sola línea. */
-@media (max-width: 430px) {
+@media (max-width: 520px) {
   .top { padding-left: 12px; padding-right: 12px; gap: 8px; }
   .brand { gap: 8px; }
   .brand img { width: 32px; height: 32px; border-radius: 9px; }

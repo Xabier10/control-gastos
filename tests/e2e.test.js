@@ -435,7 +435,7 @@ test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, ski
   const server = await startServer();
   const browser = await chromium.launch();
   try {
-    for (const width of [320, 390]) {
+    for (const width of [320, 390, 440, 520, 600]) {
       const context = await browser.newContext({ locale: 'es-ES', viewport: { width, height: 800 } });
       const page = await context.newPage();
       await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'networkidle' });
@@ -454,6 +454,15 @@ test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, ski
             bad.push(`${node.id || node.className || node.tagName} ${Math.round(box.left)}-${Math.round(box.right)}`);
           }
         }
+        const brand = document.querySelector('.brand').getBoundingClientRect();
+        const actions = document.querySelector('.top-actions').getBoundingClientRect();
+        if (brand.right > actions.left + 0.5) bad.push(`el título (${Math.round(brand.right)}) pisa los botones (${Math.round(actions.left)})`);
+        for (const text of document.querySelectorAll('.brand h1, .brand p')) {
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const visible = getComputedStyle(text).overflow === 'hidden' ? text.getBoundingClientRect().right : range.getBoundingClientRect().right;
+          if (visible > actions.left + 0.5) bad.push(`«${text.textContent}» llega a ${Math.round(visible)} y los botones empiezan en ${Math.round(actions.left)}`);
+        }
         const top = document.querySelector('.top');
         if (top.getBoundingClientRect().height > 90) bad.push(`cabecera de ${Math.round(top.getBoundingClientRect().height)} px`);
         return bad;
@@ -471,7 +480,7 @@ test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, ski
       await page.click('#tab-movimientos');
       await page.locator('#lista-movs .btn', { hasText: 'Editar' }).first().click();
       assert.deepEqual(await overflow(), [], `${width}px, editar`);
-      if (width === 390) await shot(page, '11-estrecho');
+      await shot(page, `11-ancho-${width}`);
       await context.close();
     }
   } finally {
