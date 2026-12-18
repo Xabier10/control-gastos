@@ -6,7 +6,7 @@ import { parseWorkbook, exportWorkbook, isoWeek, DKK_PER_EUR } from './excel.js'
 import { CATEGORIES, buildIndex, suggestCategory, categoryById } from './categories.js';
 import { drawMonthly, drawCategories, drawCumulative, drawWeekly } from './charts.js';
 import {
-  todayISO, parseAmount, round4, totals, monthKey, shiftMonth, lastDayOfMonth, monthSpan, weeksOfYear,
+  todayISO, parseAmount, round4, totals, monthKey, shiftMonth, lastDayOfMonth, monthSpan, weeksOfYear, yearRows,
   frequentConcepts, lastAmountFor, dueRecurring, monthSummary, yearToDate, filterTransactions, pendingInfo,
 } from './stats.js';
 import {
@@ -20,7 +20,7 @@ const COLORS = {
   gasolina: '#dc2626', luz: '#ca8a04', agua: '#0891b2', coche: '#64748b',
   deporte: '#16a34a', viajes: '#db2777', puntuales: '#57534e',
 };
-const TABS = ['anadir', 'movimientos', 'semanas', 'meses', 'graficos'];
+const TABS = ['anadir', 'movimientos', 'semanas', 'meses', 'anios', 'graficos'];
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const LOCAL_SETTINGS = ['lastBackupAt', 'syncedAt', 'quickOnLaunch'];
 const QUICK_RESUME_MS = 10 * 60 * 1000;
@@ -748,6 +748,60 @@ function renderMonths() {
   table.replaceChildren(thead, tbody);
 }
 
+function renderYears() {
+  const rows = yearRows(txs);
+  const all = totals(txs);
+  const months = rows.reduce((n, row) => n + row.months, 0) || 1;
+  const best = rows.filter((row) => row.rate != null).sort((a, b) => b.rate - a.rate)[0];
+  $('resumen-anios').replaceChildren(
+    metric('Gasto medio anual', money(all.spent * 12 / months), { text: `${entero.format(rows.length)} ${rows.length === 1 ? 'año' : 'años'}, ${entero.format(months)} meses`, className: 'muted' }),
+    metric('Media mensual', money(all.spent / months)),
+    metric('Ahorro total', all.rate == null ? '—' : percent.format(all.rate), { text: money(all.net), className: 'muted' }),
+    metric('Año con más ahorro', best ? String(best.year) : '—', best ? { text: percent.format(best.rate), className: 'muted' } : null),
+  );
+  const cats = expenseCategories();
+  const table = $('tabla-anios');
+  const thead = el('thead');
+  const headRow = el('tr');
+  for (const label of ['Año', ...cats.map((cat) => cat.short), 'Total', 'Media/mes', 'Vs. año ant.', 'Salary', 'Otros', 'Ingresos', 'Neto', 'Ahorro']) headRow.appendChild(el('th', null, label));
+  thead.appendChild(headRow);
+  const tbody = el('tbody');
+  const acc = { byCat: {}, spent: 0, salary: 0, otros: 0, income: 0, net: 0 };
+  const cells = (tr, values) => values.forEach((value) => tr.appendChild(value instanceof Node ? value : el('td', null, value)));
+  for (const row of rows) {
+    const salary = row.byCat.salary || 0;
+    const otros = row.byCat.otros || 0;
+    acc.spent += row.spent; acc.salary += salary; acc.otros += otros; acc.income += row.income; acc.net += row.net;
+    for (const cat of cats) acc.byCat[cat.id] = (acc.byCat[cat.id] || 0) + (row.byCat[cat.id] || 0);
+    const tr = el('tr', 'clickable');
+    tr.appendChild(el('td', null, row.months < 12 ? `${row.year} (${row.months} m)` : String(row.year)));
+    const change = changeText(row.change, '');
+    const changeCell = el('td', change ? change.className : 'muted', change ? change.text.trim() + (row.partial ? '*' : '') : '—');
+    cells(tr, [
+      ...cats.map((cat) => num.format(row.byCat[cat.id] || 0)),
+      num.format(row.spent), num.format(row.spent / row.months), changeCell,
+      num.format(salary), num.format(otros), num.format(row.income), num.format(row.net),
+      row.rate == null ? '—' : percent.format(row.rate),
+    ]);
+    tr.tabIndex = 0;
+    tr.setAttribute('aria-label', `Ver los movimientos de ${row.year}`);
+    const open = () => openMovements({ from: `${row.year}-01-01`, to: `${row.year}-12-31` });
+    tr.addEventListener('click', open);
+    tr.addEventListener('keydown', (event) => { if (event.key === 'Enter') open(); });
+    tbody.appendChild(tr);
+  }
+  const total = el('tr', 'total');
+  total.appendChild(el('td', null, 'Total'));
+  cells(total, [...cats.map((cat) => num.format(acc.byCat[cat.id] || 0)), num.format(acc.spent), num.format(acc.spent / months), '', num.format(acc.salary), num.format(acc.otros), num.format(acc.income), num.format(acc.net), all.rate == null ? '—' : percent.format(all.rate)]);
+  const f = 12 / months;
+  const avg = el('tr', 'total');
+  avg.appendChild(el('td', null, 'Media anual'));
+  cells(avg, [...cats.map((cat) => num.format((acc.byCat[cat.id] || 0) * f)), num.format(acc.spent * f), '', '', num.format(acc.salary * f), num.format(acc.otros * f), num.format(acc.income * f), num.format(acc.net * f), '']);
+  tbody.append(total, avg);
+  table.replaceChildren(thead, tbody);
+  $('nota-anios').classList.toggle('hidden', !rows.some((row) => row.partial));
+}
+
 // ---------- gráficos ----------
 
 function renderCharts() {
@@ -966,6 +1020,7 @@ function renderTab() {
   if (tab === 'movimientos') renderMovements();
   if (tab === 'semanas') renderWeeks();
   if (tab === 'meses') renderMonths();
+  if (tab === 'anios') renderYears();
   if (tab === 'graficos') requestAnimationFrame(renderCharts);
   if (tab === 'ajustes') renderSettings();
 }

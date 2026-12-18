@@ -230,7 +230,7 @@ tr.total td { font-weight: 700; }
   right: 0;
   bottom: 0;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   background: color-mix(in srgb, var(--card) 92%, transparent);
@@ -246,6 +246,16 @@ tr.total td { font-weight: 700; }
   font-size: 0.68rem;
   padding: 4px 2px;
   min-width: 0;
+}
+.tabbar .short { display: none; }
+/* Seis pestañas: en pantallas estrechas se aprieta la barra. */
+@media (max-width: 440px) {
+  .tabbar { gap: 3px; padding-left: 6px; padding-right: 6px; }
+  .tabbar button { font-size: 0.64rem; padding: 4px 1px; letter-spacing: -0.01em; }
+}
+@media (max-width: 400px) {
+  .tabbar .long { display: none; }
+  .tabbar .short { display: inline; }
 }
 .hidden { display: none !important; }
 .badge { font-size: 0.75rem; color: var(--warn); }

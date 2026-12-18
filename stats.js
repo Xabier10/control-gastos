@@ -229,6 +229,34 @@ export function yearToDate(txs, year, today = todayISO()) {
   };
 }
 
+/**
+ * Una fila por año con movimientos (del más antiguo al más reciente): totales,
+ * meses que cuentan para las medias y variación del gasto frente al año anterior
+ * (por gasto medio mensual; en el año en curso, frente al mismo periodo).
+ */
+export function yearRows(txs, today = todayISO()) {
+  const byYear = new Map();
+  for (const tx of txs) {
+    const year = Number(tx.date.slice(0, 4));
+    if (!byYear.has(year)) byYear.set(year, []);
+    byYear.get(year).push(tx);
+  }
+  const rows = [...byYear.keys()].sort((a, b) => a - b).map((year) => {
+    const items = byYear.get(year);
+    return { year, items: items.length, months: monthSpan(txs, year, today).count, ...totals(items) };
+  });
+  for (const row of rows) {
+    const previous = rows.find((other) => other.year === row.year - 1);
+    const ytd = yearToDate(txs, row.year, today);
+    row.partial = ytd.partial;
+    if (ytd.partial) row.change = ytd.change;
+    // Por gasto medio mensual: así un primer año incompleto no sale artificialmente barato.
+    else if (previous && previous.spent) row.change = (row.spent / row.months) / (previous.spent / previous.months) - 1;
+    else row.change = null;
+  }
+  return rows;
+}
+
 export function filterTransactions(txs, { text = '', category = '', from = '', to = '' } = {}) {
   const needle = normalizeConcept(text);
   return txs

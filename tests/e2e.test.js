@@ -155,6 +155,18 @@ test('la PWA funciona de principio a fin', { timeout: 120000, skip: !chromium &&
     await page.waitForFunction(() => document.querySelector('#filtro-desde').value === '2025-03-01' && document.querySelector('#filtro-hasta').value === '2025-03-31');
     assert.equal(await page.locator('#lista-movs .entry').count(), 2);
 
+    // Años: una fila por año, total, media anual y filtro al tocar.
+    await page.click('#tab-anios');
+    await page.waitForSelector('#tabla-anios tr.clickable');
+    const anios = await page.locator('#tabla-anios').innerText();
+    assert.match(anios, /Vs\. año ant\./);
+    assert.match(anios, /Total/);
+    assert.match(anios, /Media anual/);
+    assert.match(await page.locator('#resumen-anios').innerText(), /Gasto medio anual/);
+    await shot(page, '02c-anios');
+    await page.locator('#tabla-anios tr.clickable', { hasText: '2025' }).click();
+    await page.waitForFunction(() => document.querySelector('#filtro-desde').value === '2025-01-01' && document.querySelector('#filtro-hasta').value === '2025-12-31');
+
     // Gráficos con valores al tocar.
     await page.click('#tab-graficos');
     await page.waitForSelector('#chart-mensual svg');
@@ -435,7 +447,7 @@ test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, ski
   const server = await startServer();
   const browser = await chromium.launch();
   try {
-    for (const width of [320, 390, 440, 520, 600]) {
+    for (const width of [320, 375, 390, 401, 440, 520, 600]) {
       const context = await browser.newContext({ locale: 'es-ES', viewport: { width, height: 800 } });
       const page = await context.newPage();
       await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'networkidle' });
@@ -463,11 +475,14 @@ test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, ski
           const visible = getComputedStyle(text).overflow === 'hidden' ? text.getBoundingClientRect().right : range.getBoundingClientRect().right;
           if (visible > actions.left + 0.5) bad.push(`«${text.textContent}» llega a ${Math.round(visible)} y los botones empiezan en ${Math.round(actions.left)}`);
         }
+        for (const button of document.querySelectorAll('#tabs button')) {
+          if (button.scrollWidth > button.clientWidth + 0.5) bad.push(`la pestaña «${button.textContent}» no cabe (${button.scrollWidth} > ${button.clientWidth})`);
+        }
         const top = document.querySelector('.top');
         if (top.getBoundingClientRect().height > 90) bad.push(`cabecera de ${Math.round(top.getBoundingClientRect().height)} px`);
         return bad;
       });
-      for (const tab of ['anadir', 'movimientos', 'semanas', 'meses', 'graficos']) {
+      for (const tab of ['anadir', 'movimientos', 'semanas', 'meses', 'anios', 'graficos']) {
         await page.click(`#tab-${tab}`);
         assert.deepEqual(await overflow(), [], `${width}px, ${tab}`);
       }

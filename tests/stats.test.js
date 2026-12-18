@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseAmount, totals, monthSpan, weekSpan, weeksOfYear, frequentConcepts, lastAmountFor, dueRecurring,
-  recurringDate, monthSummary, yearToDate, filterTransactions, pendingInfo, lastDayOfMonth,
+  recurringDate, monthSummary, yearToDate, filterTransactions, pendingInfo, lastDayOfMonth, yearRows,
 } from '../stats.js';
 
 const tx = (date, concept, amountEur, category, extra = {}) => ({ date, concept, amountEur, category, amountInput: amountEur, currency: 'EUR', origin: 'import', exported: true, ...extra });
@@ -99,4 +99,22 @@ test('entradas pendientes y antigüedad', () => {
     tx('2026-12-03', 'Pendiente', 1, 'supermercado', { id: 3, origin: 'app', exported: false, createdAt: 0 }),
   ];
   assert.deepEqual(pendingInfo(list, 3 * 86400000), { count: 1, oldestDays: 3 });
+});
+
+test('yearRows compara años por gasto medio mensual y el año en curso por periodo', () => {
+  const list = [
+    tx('2024-07-10', 'a', 600, 'supermercado'), tx('2024-08-10', 's', 1000, 'salary'),
+    tx('2025-03-10', 'b', 1200, 'supermercado'),
+    tx('2026-02-10', 'c', 300, 'supermercado'), tx('2025-01-20', 'd', 100, 'supermercado'),
+  ];
+  const rows = yearRows(list, '2026-02-15');
+  assert.deepEqual(rows.map((r) => [r.year, r.months, r.items]), [[2024, 6, 2], [2025, 12, 2], [2026, 2, 1]]);
+  assert.equal(rows[0].change, null);
+  assert.equal(rows[0].rate, 0.4);
+  // 2025: 1300/12 frente a 600/6 al mes.
+  assert.ok(Math.abs(rows[1].change - (1300 / 12 / 100 - 1)) < 1e-9);
+  assert.equal(rows[1].partial, false);
+  // 2026 hasta el 15 de febrero frente al mismo periodo de 2025 (100).
+  assert.equal(rows[2].partial, true);
+  assert.equal(rows[2].change, 2);
 });
