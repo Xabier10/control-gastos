@@ -427,3 +427,55 @@ test('gasto rápido al abrir la app', { timeout: 120000, skip: !chromium && 'fal
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, skip: !chromium && 'falta playwright' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gastos-e2e-'));
+  const xlsxPath = join(dir, 'Registro.xlsx');
+  writeFileSync(xlsxPath, makeWorkbook());
+  const server = await startServer();
+  const browser = await chromium.launch();
+  try {
+    for (const width of [320, 390]) {
+      const context = await browser.newContext({ locale: 'es-ES', viewport: { width, height: 800 } });
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'networkidle' });
+      await page.setInputFiles('#archivo', xlsxPath);
+      await page.waitForFunction(() => /5 movimientos/.test(document.querySelector('#resumen').textContent));
+      if (await page.evaluate(() => document.querySelector('#rapido').open)) await page.click('#rp-cerrar');
+      const overflow = () => page.evaluate(() => {
+        const bad = [];
+        if (document.documentElement.scrollWidth > innerWidth) bad.push(`página ${document.documentElement.scrollWidth} > ${innerWidth}`);
+        for (const node of document.querySelectorAll('input, select, button, .btn, h1, .brand p')) {
+          const box = node.getBoundingClientRect();
+          if (!box.width || node.closest('.hidden, .chips, .table-wrap, dialog:not([open])')) continue;
+          const card = node.closest('.card, dialog, .top') || document.body;
+          const limit = card.getBoundingClientRect();
+          if (box.right > Math.min(limit.right, innerWidth) + 0.5 || box.left < Math.max(limit.left, 0) - 0.5) {
+            bad.push(`${node.id || node.className || node.tagName} ${Math.round(box.left)}-${Math.round(box.right)}`);
+          }
+        }
+        const top = document.querySelector('.top');
+        if (top.getBoundingClientRect().height > 90) bad.push(`cabecera de ${Math.round(top.getBoundingClientRect().height)} px`);
+        return bad;
+      });
+      for (const tab of ['anadir', 'movimientos', 'semanas', 'meses', 'graficos']) {
+        await page.click(`#tab-${tab}`);
+        assert.deepEqual(await overflow(), [], `${width}px, ${tab}`);
+      }
+      await page.click('#ajustes');
+      assert.deepEqual(await overflow(), [], `${width}px, ajustes`);
+      await page.click('#rapido-btn');
+      await page.click('#rp-mas summary');
+      assert.deepEqual(await overflow(), [], `${width}px, gasto rápido`);
+      await page.click('#rp-cerrar');
+      await page.click('#tab-movimientos');
+      await page.locator('#lista-movs .btn', { hasText: 'Editar' }).first().click();
+      assert.deepEqual(await overflow(), [], `${width}px, editar`);
+      if (width === 390) await shot(page, '11-estrecho');
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

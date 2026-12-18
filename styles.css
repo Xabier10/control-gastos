@@ -73,8 +73,20 @@ h1, h2, p { margin: 0; }
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand img { width: 36px; height: 36px; border-radius: 10px; }
-.brand h1 { font-size: 1.05rem; letter-spacing: -0.02em; }
-.brand p { font-size: 0.8rem; }
+.brand h1 { font-size: 1.05rem; letter-spacing: -0.02em; white-space: nowrap; }
+.brand p { font-size: 0.8rem; white-space: nowrap; }
+.brand > div { min-width: 0; }
+
+/* Pantallas estrechas: cabecera en una sola línea. */
+@media (max-width: 430px) {
+  .top { padding-left: 12px; padding-right: 12px; gap: 8px; }
+  .brand { gap: 8px; }
+  .brand img { width: 32px; height: 32px; border-radius: 9px; }
+  .brand .long { display: none; }
+  .top-actions { gap: 6px; }
+  .top-actions .btn { min-width: 40px; min-height: 40px; padding: 0 10px; }
+  .top-actions .btn.icon { padding: 0; }
+}
 .top-actions { display: flex; gap: 8px; }
 
 .btn, .tabbar button, .seg button {
@@ -114,6 +126,20 @@ input, select {
   background: var(--bg);
   font-size: 16px;
 }
+/* Safari en iPhone da a los campos de fecha un ancho mínimo propio y, vacíos, más altura. */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  height: 46px;
+  line-height: 1.2;
+  text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type="date"]::-webkit-datetime-edit { padding: 0; }
+label { min-width: 0; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .row-actions { display: flex; gap: 8px; }
 .row-actions .btn { flex: 1; }
@@ -226,7 +252,8 @@ tr.total td { font-weight: 700; }
 .btn.icon { font-size: 1.2rem; padding: 0 10px; }
 .btn.icon[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; }
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.two > * { min-width: 0; }
 .summary small { display: block; font-size: 0.75rem; margin-top: 2px; }
 .alert-soft { color: var(--warn); font-weight: 600; }
 
@@ -342,3 +369,15 @@ dialog.quick { margin-top: calc(12px + env(safe-area-inset-top)); }
 label.check { display: flex; align-items: center; gap: 10px; }
 label.check input { width: 22px; height: 22px; min-height: 0; }
 label.check span { margin: 0; color: var(--text); font-size: 1rem; }
+
+/* Las rejillas no se ensanchan por su contenido: el contenido se ajusta a la pantalla. */
+main, .stack { grid-template-columns: minmax(0, 1fr); }
+main > *, .stack > *, .summary > *, .nums > * { min-width: 0; }
+.summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.summary b, .summary span, .entry, .entry strong, .entry .muted { overflow-wrap: anywhere; }
+.entry { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 360px) {
+  .entry { grid-template-columns: minmax(0, 1fr); }
+  .entry .btns { justify-content: flex-end; }
+  .summary b { font-size: 0.95rem; }
+}
