@@ -1,6 +1,6 @@
 # Control de Gastos
 
-App para anotar gastos e ingresos de Xabier (Dinamarca, moneda base el euro) y seguir el mismo Excel de siempre. Es una PWA estática: HTML, CSS y JavaScript en la raíz del repositorio, sin compilación. GitHub Pages la sirve desde `main` en [https://xabier10.github.io/control-gastos/](https://xabier10.github.io/control-gastos/).
+App para anotar gastos e ingresos del usuario y seguir un mismo Excel. Es una PWA estática: HTML, CSS y JavaScript en la raíz del repositorio, sin compilación. GitHub Pages la sirve desde `main` en [https://xabier10.github.io/control-gastos/](https://xabier10.github.io/control-gastos/).
 
 ## Qué hace
 
