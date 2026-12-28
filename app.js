@@ -1032,7 +1032,7 @@ function showTab(next) {
   $('ajustes').setAttribute('aria-pressed', String(next === 'ajustes'));
   hideToastIfStale();
   renderTab();
-  window.scrollTo(0, 0);
+  $('scroller').scrollTo(0, 0);
 }
 
 function hideToastIfStale() {
