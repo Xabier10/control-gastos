@@ -520,11 +520,14 @@ test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, ski
           bottom: Math.round(bar.bottom), height: innerHeight,
           last: Math.round(document.querySelector('#lista-semanas').lastElementChild.getBoundingClientRect().bottom),
           top: Math.round(bar.top),
+          // En la app de inicio de iOS, «fixed» se ancla a una zona más corta que la pantalla.
+          position: getComputedStyle(document.querySelector('#tabs')).position,
         };
       });
       assert.ok(fija.scrolled, `${width}px: el contenido no se desplaza`);
       assert.ok(fija.page <= 0, `${width}px: la página se desplaza ${fija.page} px`);
       assert.equal(fija.bottom, fija.height, `${width}px: la barra no está abajo`);
+      assert.notEqual(fija.position, 'fixed', `${width}px: la barra no debe flotar`);
       assert.ok(fija.last <= fija.top, `${width}px: la última semana queda bajo la barra (${fija.last} > ${fija.top})`);
       await page.click('#ajustes');
       assert.deepEqual(await overflow(), [], `${width}px, ajustes`);
