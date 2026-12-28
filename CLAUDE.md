@@ -8,7 +8,7 @@ Pregunta antes de fusionar solo si el cambio puede afectar a los datos guardados
 
 ## Convenciones
 
-- Escribe al usuario en español.
+- Responde al usuario en el idioma en que te escriba (español o inglés).
 - Sube `VERSION` en `sw.js` en cada cambio publicado, para que la app avise de la actualización.
 - No subas nunca archivos `.xlsx` reales: contienen datos personales.
 - Pruebas: `npm test` (Node + Playwright con Chromium). Las capturas se guardan si se define `SCREENSHOTS_DIR`.
