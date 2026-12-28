@@ -155,6 +155,26 @@ test('la PWA funciona de principio a fin', { timeout: 120000, skip: !chromium &&
     await page.waitForFunction(() => document.querySelector('#filtro-desde').value === '2025-03-01' && document.querySelector('#filtro-hasta').value === '2025-03-31');
     assert.equal(await page.locator('#lista-movs .entry').count(), 2);
 
+    // La columna fija tapa por completo lo que pasa por debajo al deslizar la tabla.
+    await page.click('#tab-meses');
+    const hueco = await page.evaluate(() => {
+      const wrap = document.querySelector('#tabla-meses').closest('.table-wrap');
+      wrap.scrollLeft = 200;
+      const box = wrap.getBoundingClientRect();
+      const fails = [];
+      for (const row of wrap.querySelectorAll('tbody tr')) {
+        const first = row.firstElementChild;
+        const y = first.getBoundingClientRect().top + 4;
+        for (let x = box.left + 1; x < first.getBoundingClientRect().right - 1; x += 2) {
+          const hit = document.elementFromPoint(x, y);
+          if (hit && hit.closest('td, th') && hit.closest('td, th') !== first) fails.push(`${first.textContent} en x=${Math.round(x - box.left)}`);
+        }
+      }
+      wrap.scrollLeft = 0;
+      return { scrolled: wrap.scrollLeft === 0, fails };
+    });
+    assert.deepEqual(hueco.fails, []);
+
     // Años: una fila por año, total, media anual y filtro al tocar.
     await page.click('#tab-anios');
     await page.waitForSelector('#tabla-anios tr.clickable');
@@ -457,6 +477,8 @@ test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, ski
       const overflow = () => page.evaluate(() => {
         const bad = [];
         if (document.documentElement.scrollWidth > innerWidth) bad.push(`página ${document.documentElement.scrollWidth} > ${innerWidth}`);
+        const scroller = document.querySelector('#scroller');
+        if (scroller.scrollWidth > scroller.clientWidth) bad.push(`contenido ${scroller.scrollWidth} > ${scroller.clientWidth}`);
         for (const node of document.querySelectorAll('input, select, button, .btn, h1, .brand p')) {
           const box = node.getBoundingClientRect();
           if (!box.width || node.closest('.hidden, .chips, .table-wrap, dialog:not([open])')) continue;
@@ -486,6 +508,24 @@ test('nada se sale de la pantalla en móviles estrechos', { timeout: 120000, ski
         await page.click(`#tab-${tab}`);
         assert.deepEqual(await overflow(), [], `${width}px, ${tab}`);
       }
+      // Solo se desplaza el contenido: la página no y la barra sigue pegada abajo.
+      await page.click('#tab-semanas');
+      const fija = await page.evaluate(() => {
+        const scroller = document.querySelector('#scroller');
+        scroller.scrollTop = scroller.scrollHeight;
+        const bar = document.querySelector('#tabs').getBoundingClientRect();
+        return {
+          scrolled: scroller.scrollTop > 0,
+          page: document.documentElement.scrollHeight - innerHeight,
+          bottom: Math.round(bar.bottom), height: innerHeight,
+          last: Math.round(document.querySelector('#lista-semanas').lastElementChild.getBoundingClientRect().bottom),
+          top: Math.round(bar.top),
+        };
+      });
+      assert.ok(fija.scrolled, `${width}px: el contenido no se desplaza`);
+      assert.ok(fija.page <= 0, `${width}px: la página se desplaza ${fija.page} px`);
+      assert.equal(fija.bottom, fija.height, `${width}px: la barra no está abajo`);
+      assert.ok(fija.last <= fija.top, `${width}px: la última semana queda bajo la barra (${fija.last} > ${fija.top})`);
       await page.click('#ajustes');
       assert.deepEqual(await overflow(), [], `${width}px, ajustes`);
       await page.click('#rapido-btn');

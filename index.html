@@ -16,6 +16,8 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+  <!-- Solo se desplaza este contenedor: la página no rebota y la barra inferior no se mueve (iPad). -->
+  <div id="scroller" class="scroller">
   <header class="top">
     <div class="brand">
       <img src="./icon-180.png" alt="" width="36" height="36">
@@ -260,6 +262,7 @@
       </section>
     </section>
   </main>
+  </div>
 
   <nav id="tabs" class="tabbar hidden" aria-label="Secciones">
     <button id="tab-anadir" type="button" aria-selected="true">Añadir</button>
